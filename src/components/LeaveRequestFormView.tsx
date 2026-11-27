@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   ApprovalRecord,
   Employee,
@@ -12,6 +12,7 @@ import {
   generateRequestNumber,
   getPesantrenHolidays,
   getTimestamp,
+  normalizeUserRole,
   recordActivity,
   saveDatabase,
 } from '../services/databaseService';
@@ -25,16 +26,16 @@ import {
 import { triggerWhatsAppAutomation } from '../services/whatsappNotificationService';
 import {
   AlertCircle,
-  CheckCircle2,
   FileText,
   Save,
   Send,
-  ShieldAlert,
-  Info,
   Smartphone,
   UserCheck,
   Lock,
   Eye,
+  ChevronDown,
+  ChevronUp,
+  X,
 } from 'lucide-react';
 
 interface LeaveRequestFormViewProps {
@@ -52,7 +53,6 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   onStoreUpdate,
   onSuccessNavigate,
 }) => {
-  // Cari profil pegawai dari MASTER_PEGAWAI berdasarkan akun yang sedang login
   const linkedEmployee: Employee | undefined = useMemo(() => {
     return store.MASTER_PEGAWAI.find(
       (e) =>
@@ -84,24 +84,39 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   );
   const [alasan, setAlasan] = useState<string>(editingRequest?.alasan || '');
   const [keteranganTambahan, setKeteranganTambahan] = useState<string>(
-    editingRequest?.keteranganTambahan || ''
+    editingRequest?.keteranganTambahan && editingRequest.keteranganTambahan !== '-'
+      ? editingRequest.keteranganTambahan
+      : ''
   );
-  const [lampiranName, setLampiranName] = useState<string>(editingRequest?.lampiran || '');
+  const [lampiranName, setLampiranName] = useState<string>(
+    editingRequest?.lampiran && editingRequest.lampiran !== '-' ? editingRequest.lampiran : ''
+  );
   const [applicantSignature, setApplicantSignature] = useState<string>(
     editingRequest?.ttdPemohonUrl || ''
   );
 
-  // State Pendelegasian Tugas / Pegawai Pengganti (Badal / Inval)
   const [idPegawaiPengganti, setIdPegawaiPengganti] = useState<string>(
-    editingRequest?.idPegawaiPengganti || ''
+    editingRequest?.idPegawaiPengganti && editingRequest.idPegawaiPengganti !== '-'
+      ? editingRequest.idPegawaiPengganti
+      : ''
   );
   const [noWaPegawaiPengganti, setNoWaPegawaiPengganti] = useState<string>(
-    editingRequest?.noWaPegawaiPengganti || ''
+    editingRequest?.noWaPegawaiPengganti && editingRequest.noWaPegawaiPengganti !== '-'
+      ? editingRequest.noWaPegawaiPengganti
+      : ''
   );
   const [catatanDelegasiTugas, setCatatanDelegasiTugas] = useState<string>(
-    editingRequest?.catatanDelegasiTugas || ''
+    editingRequest?.catatanDelegasiTugas && editingRequest.catatanDelegasiTugas !== '-'
+      ? editingRequest.catatanDelegasiTugas
+      : ''
   );
 
+  const [showOptionalFields, setShowOptionalFields] = useState<boolean>(
+    Boolean(
+      (editingRequest?.idPegawaiPengganti && editingRequest.idPegawaiPengganti !== '-') ||
+        (editingRequest?.lampiran && editingRequest.lampiran !== '-')
+    )
+  );
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [signatureHighlightError, setSignatureHighlightError] = useState(false);
@@ -109,7 +124,6 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
 
   const isApplicantSigned = hasValidSignature(applicantSignature);
 
-  // Daftar rekan pegawai aktif untuk dipilih sebagai Pegawai Pengganti (Badal / Inval)
   const colleagueOptions = useMemo(() => {
     const activeList = store.MASTER_PEGAWAI.filter(
       (e) => e.statusAktif === 'Aktif' && e.idPegawai !== linkedEmployee?.idPegawai
@@ -127,7 +141,6 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
     [colleagueOptions, idPegawaiPengganti]
   );
 
-  // Cari data Atasan Langsung untuk tanda tangan & pengiriman langsung ke WhatsApp
   const supervisorEmployee: Employee | undefined = useMemo(() => {
     if (!linkedEmployee) return undefined;
     return (
@@ -149,35 +162,32 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       : ''
   );
 
+  useEffect(() => {
+    if (
+      !supervisorWaPhone &&
+      supervisorEmployee?.nomorTelepon &&
+      supervisorEmployee.nomorTelepon !== '-'
+    ) {
+      setSupervisorWaPhone(supervisorEmployee.nomorTelepon);
+    }
+  }, [supervisorEmployee, supervisorWaPhone]);
+
   const selectedPolicy = useMemo(
     () => activePolicies.find((p) => p.namaKeperluan === kategoriKeperluan),
     [activePolicies, kategoriKeperluan]
   );
 
-  // Periksa apakah kategori memiliki durasi Kebijaksanaan atau Pemeriksaan Medis Manual (Bagian I & J)
-  const requiresDiscretionOrMedical = useMemo(() => {
-    if (!selectedPolicy) return false;
-    const d = selectedPolicy.durasi.toLowerCase();
-    return (
-      d.includes('kebijaksanaan') ||
-      d.includes('sesuai sakit umum') ||
-      jenisPermohonan === 'Izin Kondisional/Khusus'
-    );
-  }, [selectedPolicy, jenisPermohonan]);
-
-  // Hitung rincian hari kalender & hari efektif (mengecualikan Hari Libur Resmi Pesantren)
   const effectiveCalc = useMemo(
     () => calculateEffectiveLeaveDays(tanggalMulai, tanggalSelesai, pesantrenHolidays),
     [tanggalMulai, tanggalSelesai, pesantrenHolidays]
   );
 
-  // Hitung jumlah hari secara otomatis, KECUALI untuk durasi Kebijaksanaan / Sesuai sakit umum (Aturan J.6)
   const calculatedJumlahHari = useMemo(() => {
     if (selectedPolicy?.durasi === 'Kebijaksanaan') {
-      return 'Kebijaksanaan Pimpinan (Pemeriksaan Manual)';
+      return 'Kebijaksanaan Pimpinan';
     }
     if (selectedPolicy?.durasi === 'Sesuai sakit umum') {
-      return 'Sesuai Pemeriksaan Medis Resmi';
+      return 'Sesuai Surat Medis';
     }
     if (!effectiveCalc.valid) return 'Tanggal tidak valid';
     if (effectiveCalc.skippedHolidays.length > 0) {
@@ -186,20 +196,16 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
     return `${effectiveCalc.effectiveDays} Hari`;
   }, [effectiveCalc, selectedPolicy]);
 
-  // Jika data pegawai belum ada di MASTER_PEGAWAI (Aturan Bagian F: Jangan buat nama pegawai fiktif)
   if (!linkedEmployee) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-8 max-w-2xl mx-auto text-center space-y-4">
-        <AlertCircle className="w-10 h-10 text-amber-600 mx-auto" />
-        <h2 className="text-lg font-bold text-slate-900">
-          Profil Pegawai Belum Terhubung di MASTER_PEGAWAI
+      <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-xl mx-auto text-center space-y-3">
+        <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
+        <h2 className="text-base font-bold text-slate-900">
+          Profil Pegawai Belum Terhubung
         </h2>
-        <p className="text-sm text-slate-600 leading-relaxed">
-          Akun Anda (<strong>{currentUser.namaPengguna}</strong> · <code className="font-mono">{currentUser.idPegawai}</code>) belum memiliki data profil pada sheet <code className="font-mono">MASTER_PEGAWAI</code>. Sesuai aturan sistem, formulir permohonan mengisi nama, NIP, bidang, bagian, dan jabatan secara otomatis dari database pegawai.
+        <p className="text-xs text-slate-600 leading-relaxed">
+          Akun <strong>{currentUser.namaPengguna}</strong> ({currentUser.idPegawai}) belum terdaftar di Master Data Pegawai. Hubungi Admin SDM untuk melengkapi data.
         </p>
-        <div className="p-4 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-900 text-left">
-          <strong>Petunjuk Tindakan:</strong> Admin SDM harus mengimpor data pegawai dari Excel atau menambahkan data pegawai dengan ID Pegawai <code className="font-mono font-bold">{currentUser.idPegawai}</code> atau email <code className="font-mono font-bold">{currentUser.email}</code> pada menu <strong>Master Data Pegawai</strong> terlebih dahulu.
-        </div>
       </div>
     );
   }
@@ -315,7 +321,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
     if (!isApplicantSigned) {
       setSignatureHighlightError(true);
       setErrorMsg(
-        'Permohonan tidak dapat dikirim sebelum tanda tangan digital Pemohon dibubuhkan (bisa pakai tombol 1-klik TTD Tersimpan).'
+        'Bubuhkan tanda tangan digital Pemohon terlebih dahulu (bisa pakai tombol 1-klik TTD Tersimpan).'
       );
       signatureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
@@ -338,12 +344,11 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
     if (!isApplicantSigned) {
       setShowConfirmModal(false);
       setSignatureHighlightError(true);
-      setErrorMsg(
-        'Permohonan dibatalkan: Tanda tangan digital Pemohon wajib diisi terlebih dahulu.'
-      );
+      setErrorMsg('Tanda tangan digital Pemohon wajib diisi sebelum mengirim.');
       signatureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
+
     const updatedStore = { ...store };
     const ts = getTimestamp();
     const nomor = editingRequest?.nomorPermohonan || generateRequestNumber(updatedStore);
@@ -400,13 +405,12 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       updatedStore.PERMOHONAN = [submittedReq, ...updatedStore.PERMOHONAN];
     }
 
-    // Catat tanda tangan pemohon ke sheet PERSETUJUAN
     const approvalEntry: ApprovalRecord = {
       idPersetujuan: `APR-${String(updatedStore.PERSETUJUAN.length + 1).padStart(4, '0')}`,
       idPermohonan,
       namaPenyetuju: linkedEmployee.namaLengkap,
       emailPenyetuju: linkedEmployee.email,
-      rolePenyetuju: currentUser.role,
+      rolePenyetuju: normalizeUserRole(currentUser.role),
       keputusan: 'PENGAJUAN',
       catatan: 'Pengajuan permohonan ditandatangani oleh pemohon.',
       urlTandaTangan: `DRIVE://TANDA_TANGAN_DIGITAL/TTD_${linkedEmployee.idPegawai}_${nomor}.png`,
@@ -414,28 +418,27 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
     };
     updatedStore.PERSETUJUAN = [approvalEntry, ...updatedStore.PERSETUJUAN];
 
-    // Kirim notifikasi ke Pemohon & Atasan Langsung
     createNotification(
       updatedStore,
       currentUser.userId,
       currentUser.email,
       'Permohonan Berhasil Dikirim',
-      `Permohonan ${nomor} (${kategoriKeperluan}) telah dikirim dan berstatus MENUNGGU PERSETUJUAN ATASAN.`,
+      `Permohonan ${nomor} (${kategoriKeperluan}) telah dikirim dan menunggu persetujuan Atasan Langsung.`,
       idPermohonan
     );
 
     const supervisorUser = updatedStore.USERS.find(
       (u) =>
         u.idPegawai === linkedEmployee.idAtasanLangsung ||
-        u.role === 'ATASAN LANGSUNG'
+        normalizeUserRole(u.role) === 'ATASAN LANGSUNG'
     );
     if (supervisorUser) {
       createNotification(
         updatedStore,
         supervisorUser.userId,
         supervisorUser.email,
-        'Permohonan Izin/Cuti Baru Menunggu Persetujuan',
-        `${linkedEmployee.namaLengkap} mengajukan ${jenisPermohonan} (${kategoriKeperluan}) dengan nomor ${nomor}.`,
+        'Permohonan Baru Menunggu Persetujuan',
+        `${linkedEmployee.namaLengkap} mengajukan ${jenisPermohonan} (${kategoriKeperluan}) nomor ${nomor}.`,
         idPermohonan
       );
     }
@@ -453,7 +456,6 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
     onStoreUpdate(updatedStore);
     setShowConfirmModal(false);
 
-    // 1. Kirim notifikasi WhatsApp otomatis melalui API (/api/whatsapp/send — Twilio / Fonnte / Gateway) ke Atasan Langsung
     triggerWhatsAppAutomation(
       updatedStore,
       submittedReq,
@@ -464,7 +466,6 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       onStoreUpdate({ ...updatedStore });
     });
 
-    // 2. Langsung arahkan ke WhatsApp Atasan Langsung saat klik "Konfirmasi & Kirim Sekarang"
     const waMessage = generateFollowUpMessageText(
       submittedReq,
       'ATASAN LANGSUNG',
@@ -486,66 +487,31 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div className="border-b border-slate-200 pb-4">
-        <h2 className="text-xl font-bold text-slate-900">
-          {editingRequest ? `Perbaiki / Edit Permohonan (${editingRequest.nomorPermohonan})` : 'Buat Permohonan Izin / Cuti Baru'}
-        </h2>
-        <p className="text-sm text-slate-600">
-          Formulir Resmi <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5">AIS-FRM-SEK.02.11 Rev. 1</code> — Data identitas pegawai terisi otomatis dari <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5">MASTER_PEGAWAI</code>.
+    <div className="max-w-3xl mx-auto space-y-5">
+      <div>
+        <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+          {editingRequest
+            ? `Revisi Permohonan (${editingRequest.nomorPermohonan})`
+            : 'Ajukan Izin / Cuti'}
+        </h1>
+        <p className="text-xs text-slate-500 mt-0.5">
+          {linkedEmployee.namaLengkap} · NIP{' '}
+          <span className="font-mono tabular-nums">{linkedEmployee.nip}</span> ·{' '}
+          {linkedEmployee.jabatan} · {linkedEmployee.unit}
         </p>
       </div>
 
       {errorMsg && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-900 text-sm flex items-center gap-2">
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      <form onSubmit={handleDirectSubmit} className="space-y-6">
-        {/* BAGIAN 1: IDENTITAS PEGAWAI OTOMATIS (READ-ONLY) */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <h3 className="text-sm font-bold text-slate-900 mb-3">
-            01. Identitas Pemohon (Terisi Otomatis Berdasarkan Akun Login)
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
-            <div className="p-3 bg-slate-50 rounded border border-slate-200">
-              <span className="text-slate-500 block">Nama Pegawai</span>
-              <strong className="text-slate-900 text-sm">{linkedEmployee.namaLengkap}</strong>
-            </div>
-            <div className="p-3 bg-slate-50 rounded border border-slate-200">
-              <span className="text-slate-500 block">NIP</span>
-              <strong className="text-slate-900 text-sm font-mono tabular-nums">
-                {linkedEmployee.nip}
-              </strong>
-            </div>
-            <div className="p-3 bg-slate-50 rounded border border-slate-200">
-              <span className="text-slate-500 block">Bidang</span>
-              <strong className="text-slate-900 text-sm">{linkedEmployee.bidang}</strong>
-            </div>
-            <div className="p-3 bg-slate-50 rounded border border-slate-200">
-              <span className="text-slate-500 block">Bagian</span>
-              <strong className="text-slate-900 text-sm">{linkedEmployee.bagian}</strong>
-            </div>
-            <div className="p-3 bg-slate-50 rounded border border-slate-200">
-              <span className="text-slate-500 block">Jabatan</span>
-              <strong className="text-slate-900 text-sm">{linkedEmployee.jabatan}</strong>
-            </div>
-            <div className="p-3 bg-slate-50 rounded border border-slate-200">
-              <span className="text-slate-500 block">Unit Kerja</span>
-              <strong className="text-slate-900 text-sm">{linkedEmployee.unit}</strong>
-            </div>
-          </div>
-        </div>
-
-        {/* BAGIAN 2: RINCIAN PERMOHONAN & KETENTUAN RESMI */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-          <h3 className="text-sm font-bold text-slate-900">
-            02. Rincian Permohonan & Ketentuan Izin/Cuti
-          </h3>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <form onSubmit={handleDirectSubmit} className="space-y-4">
+        {/* Form Utama */}
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Jenis Permohonan
@@ -557,22 +523,22 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                     e.target.value as 'Izin' | 'Cuti' | 'Izin Kondisional/Khusus'
                   )
                 }
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 <option value="Izin">Izin</option>
                 <option value="Cuti">Cuti</option>
-                <option value="Izin Kondisional/Khusus">Izin Kondisional/Khusus</option>
+                <option value="Izin Kondisional/Khusus">Izin Kondisional / Khusus</option>
               </select>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kategori Keperluan (Sesuai Ketentuan_Izin_Cuti_Pegawai.xlsx)
+                Kategori Keperluan
               </label>
               <select
                 value={kategoriKeperluan}
                 onChange={(e) => setKategoriKeperluan(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {activePolicies.map((pol) => (
                   <option key={pol.idKategori} value={pol.namaKeperluan}>
@@ -583,44 +549,19 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
             </div>
           </div>
 
-          {/* Info Box Ketentuan Resmi dari Spreadsheet */}
           {selectedPolicy && (
-            <div className="p-4 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs space-y-1.5">
-              <div className="flex items-center gap-2 font-bold text-emerald-950">
-                <Info className="w-4 h-4 text-emerald-800 shrink-0" />
-                <span>Ketentuan Resmi: {selectedPolicy.namaKeperluan}</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-slate-700">
-                <div>
-                  Hak Durasi Maksimal:{' '}
-                  <strong className="text-emerald-950">{selectedPolicy.durasi}</strong>
-                </div>
-                <div>
-                  Batas Minimal Pengajuan:{' '}
-                  <strong className="text-emerald-950">{selectedPolicy.minimalPengajuan}</strong>
-                </div>
-              </div>
-              <p className="text-slate-600">{selectedPolicy.keterangan}</p>
+            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 flex flex-wrap gap-x-3 gap-y-1">
+              <span>
+                Durasi: <strong className="text-slate-900">{selectedPolicy.durasi}</strong>
+              </span>
+              <span className="text-slate-300">·</span>
+              <span>
+                Pengajuan: <strong className="text-slate-900">{selectedPolicy.minimalPengajuan}</strong>
+              </span>
             </div>
           )}
 
-          {/* Peringatan Khusus untuk Durasi Kebijaksanaan / Pemeriksaan Medis / Kondisional */}
-          {requiresDiscretionOrMedical && (
-            <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <div className="font-bold">
-                  Peringatan Pemeriksaan Khusus / Kebijaksanaan Pimpinan
-                </div>
-                <p>
-                  Kategori <strong>{kategoriKeperluan}</strong> atau jenis{' '}
-                  <strong>{jenisPermohonan}</strong> memerlukan kebijaksanaan pimpinan atau pemeriksaan dokumen medis secara manual oleh Atasan Langsung, Mudir Unit, dan Divisi SDM. Sistem tidak membatasi angka hari secara kaku; pastikan Anda melampirkan dokumen pendukung/medis.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Tanggal Mulai
@@ -630,7 +571,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                 required
                 value={tanggalMulai}
                 onChange={(e) => setTanggalMulai(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono tabular-nums"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
@@ -643,141 +584,143 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                 required
                 value={tanggalSelesai}
                 onChange={(e) => setTanggalSelesai(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono tabular-nums"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Jumlah Hari Efektif (Otomatis)
+                Durasi Efektif
               </label>
               <input
                 type="text"
                 readOnly
                 value={calculatedJumlahHari}
-                className="w-full px-3 py-2 text-sm border border-slate-200 bg-slate-100 text-slate-900 font-semibold rounded-md font-mono tabular-nums"
+                className="w-full px-3 py-2 text-sm border border-slate-200 bg-slate-50 text-slate-900 font-semibold rounded-lg font-mono tabular-nums"
               />
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Alasan Permohonan Izin / Cuti (Wajib Diisi)
+              Alasan Permohonan
             </label>
             <textarea
               rows={3}
               required
               value={alasan}
               onChange={(e) => setAlasan(e.target.value)}
-              placeholder="Tuliskan alasan lengkap pengajuan izin atau cuti..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              placeholder="Tuliskan alasan izin atau cuti secara singkat dan jelas..."
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
-          {/* BAGIAN KHUSUS: PENDELEGASIAN TUGAS / PEGAWAI PENGGANTI (BADAL / INVAL) */}
-          <div className="p-4 rounded-xl bg-[#d9fdd3]/45 border border-[#b7f0ad] space-y-3">
-            <div className="flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-[#008069] shrink-0" />
-              <div>
-                <h4 className="text-xs font-bold text-[#111b21]">
-                  Pendelegasian Tugas / Pegawai Pengganti (Badal / Inval) — Opsional
-                </h4>
-                <p className="text-[11px] text-[#54656f]">
-                  Pilih ustadz/rekan pegawai yang menggantikan jam mengajar atau tugas piket selama Anda izin/cuti. Notifikasi WA otomatis akan dikirimkan juga kepada pegawai pengganti.
-                </p>
-              </div>
-            </div>
+          {/* Bagian Opsional (Badal / Lampiran) dalam toggle ringkas */}
+          <div className="border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setShowOptionalFields((prev) => !prev)}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5"
+            >
+              {showOptionalFields ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+              Pegawai Pengganti (Badal), Lampiran &amp; Catatan Tambahan (Opsional)
+            </button>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-[#111b21] mb-1">
-                  Pilih Pegawai Pengganti (Badal / Inval)
-                </label>
-                <select
-                  value={idPegawaiPengganti}
-                  onChange={(e) => {
-                    const chosenId = e.target.value;
-                    setIdPegawaiPengganti(chosenId);
-                    const emp = colleagueOptions.find((c) => c.idPegawai === chosenId);
-                    if (emp && emp.nomorTelepon && emp.nomorTelepon !== '-') {
-                      setNoWaPegawaiPengganti(emp.nomorTelepon);
-                    }
-                  }}
-                  className="w-full px-3 py-2 text-xs border border-[#d1d7db] rounded-lg bg-white text-[#111b21]"
-                >
-                  <option value="">-- Tidak Ada / Pilih Pegawai Pengganti --</option>
-                  {colleagueOptions.map((col) => (
-                    <option key={col.idPegawai} value={col.idPegawai}>
-                      {col.namaLengkap} ({col.jabatan} · {col.unit})
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {showOptionalFields && (
+              <div className="mt-3 space-y-3 pt-3 border-t border-slate-100">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Pegawai Pengganti (Badal)
+                    </label>
+                    <select
+                      value={idPegawaiPengganti}
+                      onChange={(e) => {
+                        const chosenId = e.target.value;
+                        setIdPegawaiPengganti(chosenId);
+                        const emp = colleagueOptions.find((c) => c.idPegawai === chosenId);
+                        if (emp && emp.nomorTelepon && emp.nomorTelepon !== '-') {
+                          setNoWaPegawaiPengganti(emp.nomorTelepon);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                    >
+                      <option value="">-- Tidak Ada --</option>
+                      {colleagueOptions.map((col) => (
+                        <option key={col.idPegawai} value={col.idPegawai}>
+                          {col.namaLengkap} ({col.unit})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      No. WA Pengganti
+                    </label>
+                    <input
+                      type="text"
+                      value={noWaPegawaiPengganti}
+                      onChange={(e) => setNoWaPegawaiPengganti(e.target.value)}
+                      placeholder="08..."
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Tugas yang Didelegasikan
+                    </label>
+                    <input
+                      type="text"
+                      value={catatanDelegasiTugas}
+                      onChange={(e) => setCatatanDelegasiTugas(e.target.value)}
+                      placeholder="Misal: Mengajar kelas VIII-A"
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
 
-              <div>
-                <label className="block font-semibold text-[#111b21] mb-1">
-                  No. WhatsApp Pegawai Pengganti
-                </label>
-                <input
-                  type="text"
-                  value={noWaPegawaiPengganti}
-                  onChange={(e) => setNoWaPegawaiPengganti(e.target.value)}
-                  placeholder="Otomatis terisi saat memilih pegawai..."
-                  className="w-full px-3 py-2 text-xs font-mono border border-[#d1d7db] rounded-lg bg-white text-[#111b21]"
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Catatan Tambahan
+                    </label>
+                    <input
+                      type="text"
+                      value={keteranganTambahan}
+                      onChange={(e) => setKeteranganTambahan(e.target.value)}
+                      placeholder="Opsional..."
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Lampiran (Surat Dokter / Pendukung)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-200 whitespace-nowrap shrink-0">
+                        <FileText className="w-3.5 h-3.5" />
+                        Pilih Berkas
+                        <input type="file" onChange={handleAttachmentUpload} className="hidden" />
+                      </label>
+                      <span className="text-xs text-slate-500 truncate">
+                        {lampiranName || 'Belum ada berkas'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
-
-              <div>
-                <label className="block font-semibold text-[#111b21] mb-1">
-                  Rincian Jam Mengajar / Tugas yang Didelegasikan
-                </label>
-                <input
-                  type="text"
-                  value={catatanDelegasiTugas}
-                  onChange={(e) => setCatatanDelegasiTugas(e.target.value)}
-                  placeholder="Contoh: Badal mengajar kelas VIII-A jam ke 1-2"
-                  className="w-full px-3 py-2 text-xs border border-[#d1d7db] rounded-lg bg-white text-[#111b21]"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Keterangan Tambahan Lainnya (Opsional)
-              </label>
-              <input
-                type="text"
-                value={keteranganTambahan}
-                onChange={(e) => setKeteranganTambahan(e.target.value)}
-                placeholder="Catatan tambahan (jika ada)..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Lampiran Dokumen Pendukung / Surat Dokter (Opsional)
-              </label>
-              <div className="flex items-center gap-2">
-                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md border border-slate-300 whitespace-nowrap shrink-0">
-                  <FileText className="w-4 h-4" />
-                  Pilih Berkas
-                  <input type="file" onChange={handleAttachmentUpload} className="hidden" />
-                </label>
-                <span className="text-xs text-slate-600 truncate">
-                  {lampiranName || 'Belum ada berkas dipilih'}
-                </span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
-        {/* BAGIAN 3: TANDA TANGAN DIGITAL PEMOHON (1-KLIK TTD TERSIMPAN, BERJENJANG KE ATASAN & MUDIR) */}
-        <div ref={signatureSectionRef} className="space-y-4">
+        {/* Tanda Tangan Pemohon + Tujuan WA Atasan */}
+        <div ref={signatureSectionRef} className="space-y-3">
           <SignaturePad
-            label="03. Tanda Tangan Digital Pemohon (Wajib Sebelum Dikirim)"
+            label="Tanda Tangan Pemohon (Wajib)"
             signerName={linkedEmployee.namaLengkap}
             signerRole={`${linkedEmployee.jabatan} (${linkedEmployee.unit})`}
             storageKey={linkedEmployee.idPegawai}
@@ -793,11 +736,10 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
             }}
           />
 
-          {/* TUJUAN PENGIRIMAN WHATSAPP LANGSUNG KE ATASAN */}
-          <div className="bg-[#f0f2f5] border border-[#d1d7db] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
-              <label className="block font-bold text-[#111b21] mb-1">
-                Atasan Langsung Tujuan (Tahap TTD Berikutnya)
+              <label className="block font-semibold text-slate-700 mb-1">
+                Atasan Langsung Penerima
               </label>
               <input
                 type="text"
@@ -807,11 +749,11 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                     ? `${supervisorEmployee.namaLengkap} (${supervisorEmployee.jabatan})`
                     : `Atasan Langsung (${linkedEmployee.unit})`
                 }
-                className="w-full px-3 py-2 bg-white border border-[#d1d7db] rounded-lg font-semibold text-[#111b21]"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium"
               />
             </div>
             <div>
-              <label className="block font-bold text-[#111b21] mb-1">
+              <label className="block font-semibold text-slate-700 mb-1">
                 Nomor WhatsApp Atasan Langsung
               </label>
               <div className="relative">
@@ -820,78 +762,54 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                   type="text"
                   value={supervisorWaPhone}
                   onChange={(e) => setSupervisorWaPhone(e.target.value)}
-                  placeholder="Kosongkan untuk pilih kontak langsung di WA"
-                  className="w-full pl-8 pr-3 py-2 bg-white border border-[#d1d7db] rounded-lg font-mono text-[#111b21]"
+                  placeholder="Kosongkan untuk pilih kontak di WA"
+                  className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             </div>
           </div>
         </div>
 
-        {/* PENGAMAN VISUAL: INFORMASI KUNCI TOMBOL KIRIM JIKA PEMOHON BELUM TANDA TANGAN */}
-        {!isApplicantSigned && (
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-start gap-2">
-              <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <span>
-                <strong>Tombol Kirim Terkunci:</strong> Bubuhkan tanda tangan digital Pemohon (atau klik <strong>Pakai TTD Tersimpan</strong>) agar surat tidak terkirim tanpa tanda tangan. Atasan Langsung &amp; Mudir Unit akan menandatangani langsung di HP masing-masing.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                signatureSectionRef.current?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'center',
-                })
-              }
-              className="px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-200/80 hover:bg-amber-200 rounded-lg whitespace-nowrap self-start sm:self-center"
-            >
-              Isi Tanda Tangan ↑
-            </button>
-          </div>
-        )}
-
-        {/* TOMBOL AKSI RINGKAS: DRAFT, PRATINJAU A4 (OPSIONAL), ATAU 1-KLIK KIRIM & BUKA WA ATASAN */}
-        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+        {/* Tombol Aksi */}
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={handleSaveAsDraft}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
           >
-            <Save className="w-4 h-4" />
-            Simpan Draft
+            <Save className="w-3.5 h-3.5" />
+            Draft
           </button>
           <button
             type="button"
             disabled={!isApplicantSigned}
             onClick={handleOpenPreview}
-            className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-lg border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium rounded-lg border transition-colors ${
               isApplicantSigned
-                ? 'text-slate-700 bg-white border-slate-300 hover:bg-slate-50'
-                : 'text-slate-400 bg-slate-100 border-slate-200 cursor-not-allowed'
+                ? 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+                : 'text-slate-400 bg-slate-50 border-slate-200 cursor-not-allowed'
             }`}
           >
-            <Eye className="w-4 h-4" />
-            Pratinjau Surat A4
+            <Eye className="w-3.5 h-3.5" />
+            Pratinjau A4
           </button>
           <button
             type="submit"
             disabled={!isApplicantSigned}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-lg transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-lg transition-colors ${
               isApplicantSigned
-                ? 'text-white bg-[#25D366] hover:bg-[#1da851] shadow-xs'
-                : 'text-slate-400 bg-slate-200 border border-slate-300 cursor-not-allowed'
+                ? 'text-white bg-emerald-700 hover:bg-emerald-800'
+                : 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
             }`}
           >
             {isApplicantSigned ? (
               <>
-                <Send className="w-4 h-4" />
-                Kirim &amp; Buka WA Atasan Langsung
+                <Send className="w-3.5 h-3.5" />
+                Kirim &amp; Buka WA Atasan
               </>
             ) : (
               <>
-                <Lock className="w-4 h-4" />
+                <Lock className="w-3.5 h-3.5" />
                 Tanda Tangan Dulu untuk Mengirim
               </>
             )}
@@ -899,124 +817,86 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
         </div>
       </form>
 
-      {/* MODAL KONFIRMASI SEBELUM DIKIRIM -> KLIK KONFIRMASI & KIRIM SEKARANG LANGSUNG KE WA ATASAN LANGSUNG */}
+      {/* Modal Pratinjau A4 Opsional */}
       {showConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
-            <div className="px-6 py-4 bg-[#008069] text-white flex items-center gap-2.5 shrink-0">
-              <CheckCircle2 className="w-5 h-5 text-[#d9fdd3] shrink-0" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-sm sm:text-base font-bold">
-                  Konfirmasi Pengajuan & Kirim ke WhatsApp Atasan Langsung
+                <h3 className="text-sm font-bold text-slate-900">
+                  Pratinjau Surat Permohonan (AIS-FRM-SEK.02.11)
                 </h3>
-                <p className="text-xs text-white/85">
-                  Periksa surat permohonan yang telah Anda tandatangani di bawah ini. Klik &ldquo;Konfirmasi &amp; Kirim Sekarang&rdquo; untuk menyimpan dan langsung mengirim ke WhatsApp Atasan Langsung (dilengkapi tautan persetujuan 1-klik).
+                <p className="text-xs text-slate-500">
+                  Periksa kembali surat sebelum dikirim ke WhatsApp Atasan Langsung.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-              {/* Nomor WhatsApp Atasan Langsung & Info Pegawai Pengganti */}
-              <div className="bg-[#f0f2f5] border border-[#d1d7db] rounded-xl p-3.5 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-[#111b21] mb-1">
-                      Atasan Langsung Penerima
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={
-                        supervisorEmployee
-                          ? `${supervisorEmployee.namaLengkap} (${supervisorEmployee.jabatan})`
-                          : `Atasan Langsung (${linkedEmployee.unit})`
-                      }
-                      className="w-full px-3 py-2 bg-white border border-[#d1d7db] rounded-lg font-semibold text-[#111b21]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-[#111b21] mb-1">
-                      Nomor WhatsApp Atasan Langsung (Opsional)
-                    </label>
-                    <div className="relative">
-                      <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={supervisorWaPhone}
-                        onChange={(e) => setSupervisorWaPhone(e.target.value)}
-                        placeholder="Kosongkan untuk pilih kontak langsung di WA"
-                        className="w-full pl-8 pr-3 py-2 bg-white border border-[#d1d7db] rounded-lg font-mono text-[#111b21]"
-                      />
-                    </div>
-                  </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+              {selectedSubstituteEmployee && (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-emerald-900">
+                    Pegawai Pengganti: <strong>{selectedSubstituteEmployee.namaLengkap}</strong>
+                  </span>
+                  <a
+                    href={formatWhatsAppUrl(
+                      noWaPegawaiPengganti || selectedSubstituteEmployee.nomorTelepon,
+                      generateSubstituteDelegationMessageText({
+                        idPermohonan: editingRequest?.idPermohonan || 'PREVIEW',
+                        nomorPermohonan: editingRequest?.nomorPermohonan || 'AIS-IZC-2026-XXXX',
+                        idPegawai: linkedEmployee.idPegawai,
+                        namaPegawai: linkedEmployee.namaLengkap,
+                        nip: linkedEmployee.nip,
+                        bidang: linkedEmployee.bidang,
+                        bagian: linkedEmployee.bagian,
+                        jabatan: linkedEmployee.jabatan,
+                        unit: linkedEmployee.unit,
+                        jenisPermohonan,
+                        kategoriKeperluan,
+                        tanggalMulai,
+                        tanggalSelesai,
+                        jumlahHari: calculatedJumlahHari,
+                        alasan: alasan.trim(),
+                        keteranganTambahan: buildCombinedKeterangan(),
+                        lampiran: lampiranName || '-',
+                        tanggalPengajuan: getTimestamp(),
+                        statusPermohonan: 'MENUNGGU PERSETUJUAN ATASAN',
+                        statusAtasan: 'MENUNGGU',
+                        statusMudir: 'BELUM DIPROSES',
+                        catatanAtasan: '-',
+                        catatanMudir: '-',
+                        catatanSdm: '-',
+                        urlPdf: '-',
+                        tanggalDisetujui: '-',
+                        tanggalDiarsipkan: '-',
+                        namaPegawaiPengganti: selectedSubstituteEmployee.namaLengkap,
+                        catatanDelegasiTugas: catatanDelegasiTugas.trim(),
+                      })
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 font-semibold hover:bg-emerald-100"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" />
+                    Hubungi WA Badal
+                  </a>
                 </div>
+              )}
 
-                {selectedSubstituteEmployee && (
-                  <div className="pt-2.5 border-t border-[#d1d7db] flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-bold text-[#008069]">
-                        Pegawai Pengganti (Badal/Inval):
-                      </span>{' '}
-                      <strong>{selectedSubstituteEmployee.namaLengkap}</strong> (
-                      {noWaPegawaiPengganti || selectedSubstituteEmployee.nomorTelepon || '-'})
-                      {catatanDelegasiTugas && ` — ${catatanDelegasiTugas}`}
-                    </div>
-                    <a
-                      href={formatWhatsAppUrl(
-                        noWaPegawaiPengganti || selectedSubstituteEmployee.nomorTelepon,
-                        generateSubstituteDelegationMessageText({
-                          idPermohonan: editingRequest?.idPermohonan || 'PREVIEW',
-                          nomorPermohonan:
-                            editingRequest?.nomorPermohonan || 'AIS-IZC-2026-XXXX',
-                          idPegawai: linkedEmployee.idPegawai,
-                          namaPegawai: linkedEmployee.namaLengkap,
-                          nip: linkedEmployee.nip,
-                          bidang: linkedEmployee.bidang,
-                          bagian: linkedEmployee.bagian,
-                          jabatan: linkedEmployee.jabatan,
-                          unit: linkedEmployee.unit,
-                          jenisPermohonan,
-                          kategoriKeperluan,
-                          tanggalMulai,
-                          tanggalSelesai,
-                          jumlahHari: calculatedJumlahHari,
-                          alasan: alasan.trim(),
-                          keteranganTambahan: buildCombinedKeterangan(),
-                          lampiran: lampiranName || '-',
-                          tanggalPengajuan: getTimestamp(),
-                          statusPermohonan: 'MENUNGGU PERSETUJUAN ATASAN',
-                          statusAtasan: 'MENUNGGU',
-                          statusMudir: 'BELUM DIPROSES',
-                          catatanAtasan: '-',
-                          catatanMudir: '-',
-                          catatanSdm: '-',
-                          urlPdf: '-',
-                          tanggalDisetujui: '-',
-                          tanggalDiarsipkan: '-',
-                          namaPegawaiPengganti: selectedSubstituteEmployee.namaLengkap,
-                          catatanDelegasiTugas: catatanDelegasiTugas.trim(),
-                        })
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#d9fdd3] border border-[#b7f0ad] text-[#008069] font-bold hover:bg-[#b7f0ad]"
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      Hubungi WA Badal
-                    </a>
-                  </div>
-                )}
-              </div>
-
-              {/* Pratinjau Surat Resmi AIS-FRM-SEK.02.11 yang Sudah Ditandatangani Pemohon (Times New Roman) */}
-              <div className="bg-slate-100 border border-slate-300 rounded-xl p-3 sm:p-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
                 <OfficialLetterPaper
                   compact
                   employee={linkedEmployee}
                   request={{
                     idPermohonan: editingRequest?.idPermohonan || 'PREVIEW',
-                    nomorPermohonan:
-                      editingRequest?.nomorPermohonan || 'AIS-IZC-2026-XXXX',
+                    nomorPermohonan: editingRequest?.nomorPermohonan || 'AIS-IZC-2026-XXXX',
                     idPegawai: linkedEmployee.idPegawai,
                     namaPegawai: linkedEmployee.namaLengkap,
                     nip: linkedEmployee.nip,
@@ -1054,35 +934,26 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
               </div>
             </div>
 
-            <div className="px-6 py-3.5 bg-[#f0f2f5] border-t border-[#d1d7db] flex items-center justify-end gap-2.5 shrink-0">
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowConfirmModal(false)}
-                className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg"
               >
-                Kembali &amp; Perbaiki
+                Kembali
               </button>
               <button
                 type="button"
                 disabled={!isApplicantSigned}
                 onClick={handleFinalSubmit}
-                className={`px-5 py-2.5 text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 ${
+                className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 ${
                   isApplicantSigned
-                    ? 'text-white bg-[#25D366] hover:bg-[#1da851]'
+                    ? 'text-white bg-emerald-700 hover:bg-emerald-800'
                     : 'text-slate-400 bg-slate-200 cursor-not-allowed'
                 }`}
               >
-                {isApplicantSigned ? (
-                  <>
-                    <Send className="w-3.5 h-3.5" />
-                    Kirim &amp; Buka WA Atasan Langsung
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3.5 h-3.5" />
-                    Tanda Tangan Pemohon Belum Diisi
-                  </>
-                )}
+                <Send className="w-3.5 h-3.5" />
+                Kirim &amp; Buka WA Atasan
               </button>
             </div>
           </div>

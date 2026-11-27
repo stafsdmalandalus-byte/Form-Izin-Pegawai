@@ -281,12 +281,13 @@ export function App() {
 
   const myNotifications = useMemo(() => {
     if (!currentUser) return [];
+    const role = normalizeUserRole(currentUser.role);
     return store.NOTIFIKASI.filter(
       (n) =>
         n.userId === currentUser.userId ||
         n.emailPenerima.toLowerCase() === currentUser.email.toLowerCase() ||
-        currentUser.role === 'ADMIN SDM' ||
-        currentUser.role === 'SUPER ADMIN'
+        role === 'ADMIN SDM' ||
+        role === 'SUPER ADMIN'
     );
   }, [store.NOTIFIKASI, currentUser]);
 
@@ -741,484 +742,369 @@ export function App() {
   };
 
   // ===========================================================================
-  // TAMPILAN LOGIN RESPONSIF (HP & LAPTOP) DENGAN TEMA WHATSAPP WEB & MOBILE
+  // TAMPILAN LOGIN MINIMALIS & RINGKAS (HP & LAPTOP)
   // ===========================================================================
   if (!currentUser) {
     return (
-      <div className="min-h-screen wa-chat-bg relative flex flex-col justify-between">
-        {/* Pita Hijau Atas Khas WhatsApp Web (#00a884 / #008069) */}
-        <div className="h-44 sm:h-52 bg-gradient-to-r from-[#008069] via-[#00a884] to-[#008069] w-full absolute top-0 left-0 z-0 shadow-xs" />
-
-        {/* Kontainer Utama Login: 1 Kolom Ergonomis di HP, 2 Kolom Proporsional di Laptop */}
-        <div className="relative z-10 flex-1 flex items-center justify-center px-3.5 sm:px-6 py-3 sm:py-6">
-          <div className="w-full max-w-4xl bg-white rounded-2xl sm:rounded-3xl shadow-xl border border-[#d1d7db] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-            {/* PANEL KIRI (IDENTITAS RESMI PESANTREN AL-ANDALUS & PANDUAN WHATSAPP) */}
-            <div className="lg:col-span-5 bg-gradient-to-b from-[#008069] via-[#0b6b53] to-[#075e54] text-white p-5 sm:p-7 flex flex-col justify-between border-b-4 lg:border-b-0 lg:border-r-4 border-[#d4a017]">
-              <div className="text-center lg:text-left">
-                {/* Logo Resmi Pesantren Islam Internasional Al-Andalus */}
-                <div className="w-16 h-16 sm:w-20 sm:h-20 bg-white rounded-2xl border-[2.5px] border-[#eab308] shadow-md mx-auto lg:mx-0 flex items-center justify-center p-1.5 mb-3.5">
-                  <img
-                    src={AL_ANDALUS_LOGO_PATH}
-                    alt="Logo Pesantren Islam Internasional Al-Andalus"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain select-none"
-                  />
-                </div>
-
-                <h1 className="text-base sm:text-lg lg:text-xl font-extrabold tracking-wide text-white uppercase leading-snug">
-                  SISTEM INFORMASI PERMOHONAN IZIN & CUTI PEGAWAI
-                </h1>
-                <p className="text-[11px] sm:text-xs font-bold tracking-widest text-[#facc15] uppercase mt-1">
-                  PESANTREN ISLAM INTERNASIONAL AL-ANDALUS
-                </p>
-
-                {/* Alur Singkat (Tampil di Laptop & Tablet) */}
-                <div className="hidden sm:block mt-5 pt-4 border-t border-white/15 space-y-2.5 text-left text-xs text-white/90">
-                  <div className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#25D366] text-[#111b21] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                      1
-                    </span>
-                    <div>
-                      <strong className="text-white block">Ketik & Pilih Nama Pegawai</strong>
-                      <span className="text-white/80 text-[11px]">
-                        Otomatis menampilkan Nama Lengkap & Jabatan Anda.
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#25D366] text-[#111b21] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                      2
-                    </span>
-                    <div>
-                      <strong className="text-white block">Masukkan Password / Tanggal Lahir</strong>
-                      <span className="text-white/80 text-[11px]">
-                        Format default <code className="font-mono text-[#facc15]">ddmmyyyy</code> atau sesuai Spreadsheet.
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#25D366] text-[#111b21] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                      3
-                    </span>
-                    <div>
-                      <strong className="text-white block">Ajukan & Teruskan ke WhatsApp</strong>
-                      <span className="text-white/80 text-[11px]">
-                        Tanda tangan digital & cetak surat resmi A4 <code className="font-mono text-[#facc15]">AIS-FRM-SEK.02.11</code>.
-                      </span>
-                    </div>
-                  </div>
-                </div>
+      <div className="min-h-screen bg-slate-50 flex flex-col justify-between px-4 py-8">
+        <div className="flex-1 flex items-center justify-center">
+          <div className="w-full max-w-md space-y-6">
+            {/* Identitas Pesantren Ringkas */}
+            <div className="text-center space-y-2">
+              <div className="w-14 h-14 bg-white border border-slate-200 rounded-xl mx-auto flex items-center justify-center p-2">
+                <img
+                  src={AL_ANDALUS_LOGO_PATH}
+                  alt="Logo Pesantren Islam Internasional Al-Andalus"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain select-none"
+                />
               </div>
-
-              <div className="hidden lg:flex items-center justify-between pt-5 mt-5 border-t border-white/15 text-[11px] text-white/80">
-                <span>Divisi SDM & Penjaminan Mutu</span>
-                <span className="font-mono text-[#facc15]">AIS-FRM-SEK.02.11</span>
+              <div>
+                <h1 className="text-lg font-bold text-slate-900 tracking-tight">
+                  SIM Izin &amp; Cuti Pegawai
+                </h1>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pesantren Islam Internasional Al-Andalus
+                </p>
               </div>
             </div>
 
-            {/* PANEL KANAN (JENDELA CHAT LOGIN WHATSAPP RESPONSIF) */}
-            <div className="lg:col-span-7 flex flex-col bg-[#efeae2]/60">
-              {/* Header Bar Jendela Chat ala WhatsApp */}
-              <div className="bg-[#f0f2f5] px-4 sm:px-6 py-3 border-b border-[#d1d7db] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-[#00a884] text-white flex items-center justify-center font-bold text-xs shadow-2xs shrink-0">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-xs sm:text-sm font-bold text-[#111b21]">
-                      Masuk Akun Pegawai
-                    </h2>
-                    <p className="text-[11px] text-[#54656f]">
-                      Ketik nama Anda, pilih jabatan, lalu masukkan password
-                    </p>
-                  </div>
+            {/* Kartu Form Login */}
+            <form
+              onSubmit={handleLoginSubmit}
+              className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+            >
+              {loginError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start justify-between gap-2">
+                  <span>{loginError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLoginError(null)}
+                    className="text-red-600 hover:text-red-900 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <span className="text-[11px] font-mono text-[#008069] font-semibold hidden sm:inline">
-                  {store.MASTER_PEGAWAI.filter((e) => e.statusAktif === 'Aktif').length} Pegawai Aktif
-                </span>
-              </div>
+              )}
 
-              {/* Body Form di Atas Kanvas WhatsApp */}
-              <div className="p-4 sm:p-6 flex-1 flex flex-col justify-center space-y-4">
-                {/* Gelembung Kuning Info Singkat ala Enkripsi WhatsApp */}
-                <div className="bg-[#fff5c4] border border-[#e6daa6] rounded-xl px-3.5 py-2 text-[11px] sm:text-xs text-[#54656f] text-center shadow-2xs">
-                  🔒 Gunakan <strong>Nama Pegawai</strong> terdaftar dan <strong>Password / Tanggal Lahir (ddmmyyyy)</strong> untuk masuk.
-                </div>
-
-                <form
-                  onSubmit={handleLoginSubmit}
-                  className="bg-white border border-[#d1d7db] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4"
+              {/* Input Nama Pegawai */}
+              <div className="relative">
+                <label
+                  htmlFor="login-employee-name"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  {loginError && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 font-medium flex items-start justify-between gap-2">
-                      <span>{loginError}</span>
-                      <button
-                        type="button"
-                        onClick={() => setLoginError(null)}
-                        className="text-red-700 hover:text-red-950 shrink-0"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-
-                  {/* INPUT 1: NAMA PEGAWAI */}
-                  <div className="relative">
-                    <label
-                      htmlFor="login-employee-name"
-                      className="block text-xs sm:text-sm font-bold text-[#111b21] mb-1.5"
+                  Nama Pegawai
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-employee-name"
+                    type="text"
+                    autoComplete="off"
+                    value={loginNameQuery}
+                    onFocus={() => setShowNameDropdown(true)}
+                    onKeyDown={(e) => {
+                      if (!showNameDropdown || matchingEmployees.length === 0) return;
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setHighlightedIndex((prev) =>
+                          prev + 1 < matchingEmployees.length ? prev + 1 : 0
+                        );
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setHighlightedIndex((prev) =>
+                          prev - 1 >= 0 ? prev - 1 : matchingEmployees.length - 1
+                        );
+                      } else if (e.key === 'Enter' && !selectedLoginEmployee) {
+                        const chosen = matchingEmployees[highlightedIndex] || matchingEmployees[0];
+                        if (chosen) {
+                          e.preventDefault();
+                          setLoginNameQuery(chosen.namaLengkap);
+                          setSelectedLoginEmployeeId(chosen.idPegawai);
+                          setShowNameDropdown(false);
+                          setLoginError(null);
+                        }
+                      }
+                    }}
+                    onChange={(e) => {
+                      setLoginNameQuery(e.target.value);
+                      setSelectedLoginEmployeeId('');
+                      setHighlightedIndex(0);
+                      setShowNameDropdown(true);
+                      setLoginError(null);
+                    }}
+                    placeholder="Ketik nama Anda..."
+                    className="w-full min-h-[44px] pl-9 pr-9 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
+                  />
+                  {loginNameQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginNameQuery('');
+                        setSelectedLoginEmployeeId('');
+                        setShowNameDropdown(false);
+                        setLoginError(null);
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                      aria-label="Hapus nama"
                     >
-                      Nama Pegawai
-                    </label>
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-[#54656f] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="login-employee-name"
-                        type="text"
-                        autoComplete="off"
-                        value={loginNameQuery}
-                        onFocus={() => setShowNameDropdown(true)}
-                        onKeyDown={(e) => {
-                          if (!showNameDropdown || matchingEmployees.length === 0) return;
-                          if (e.key === 'ArrowDown') {
-                            e.preventDefault();
-                            setHighlightedIndex((prev) =>
-                              prev + 1 < matchingEmployees.length ? prev + 1 : 0
-                            );
-                          } else if (e.key === 'ArrowUp') {
-                            e.preventDefault();
-                            setHighlightedIndex((prev) =>
-                              prev - 1 >= 0 ? prev - 1 : matchingEmployees.length - 1
-                            );
-                          } else if (e.key === 'Enter' && !selectedLoginEmployee) {
-                            const chosen = matchingEmployees[highlightedIndex] || matchingEmployees[0];
-                            if (chosen) {
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Dropdown Autocomplete */}
+                {showNameDropdown && loginNameQuery.trim().length > 0 && (
+                  <div className="mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-md max-h-52 overflow-y-auto z-30 divide-y divide-slate-100">
+                    {matchingEmployees.length === 0 ? (
+                      <div className="p-3 text-xs text-red-700 bg-red-50">
+                        Nama tidak ditemukan. Periksa ejaan atau hubungi Admin SDM.
+                      </div>
+                    ) : (
+                      matchingEmployees.map((emp, idx) => {
+                        const isSelected =
+                          selectedLoginEmployee?.idPegawai === emp.idPegawai ||
+                          idx === highlightedIndex;
+                        return (
+                          <button
+                            key={`${emp.idPegawai}-${idx}`}
+                            type="button"
+                            onMouseDown={(e) => {
                               e.preventDefault();
-                              setLoginNameQuery(chosen.namaLengkap);
-                              setSelectedLoginEmployeeId(chosen.idPegawai);
+                              setLoginNameQuery(emp.namaLengkap);
+                              setSelectedLoginEmployeeId(emp.idPegawai);
                               setShowNameDropdown(false);
                               setLoginError(null);
-                            }
-                          }
-                        }}
-                        onChange={(e) => {
-                          setLoginNameQuery(e.target.value);
-                          setSelectedLoginEmployeeId('');
-                          setHighlightedIndex(0);
-                          setShowNameDropdown(true);
-                          setLoginError(null);
-                        }}
-                        placeholder="Ketik nama pegawai..."
-                        className="w-full min-h-[46px] pl-10 pr-10 py-2.5 text-sm sm:text-base bg-[#f0f2f5] border border-[#d1d7db] rounded-xl text-[#111b21] placeholder:text-[#667781] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00a884] focus:border-[#00a884] transition-all"
-                      />
-                      {loginNameQuery && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLoginNameQuery('');
-                            setSelectedLoginEmployeeId('');
-                            setShowNameDropdown(false);
-                            setLoginError(null);
-                          }}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-[#54656f] hover:text-[#111b21] rounded-full hover:bg-slate-200/70"
-                          title="Hapus ketikan nama"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Autocomplete saat mengetik nama: cukup muncul Nama & Jabatan (tanpa NIP/NIY) */}
-                    {showNameDropdown && loginNameQuery.trim().length > 0 && (
-                      <div className="mt-1.5 w-full bg-white border border-[#d1d7db] rounded-xl shadow-lg max-h-56 overflow-y-auto z-30 divide-y divide-[#f0f2f5]">
-                        {matchingEmployees.length === 0 ? (
-                          <div className="p-3.5 text-xs text-red-800 bg-red-50">
-                            <strong>Nama tidak ditemukan di Daftar Pegawai.</strong>
-                            <div className="text-[11px] text-red-700 mt-0.5">
-                              Pastikan ejaan nama sesuai atau hubungi Admin SDM.
+                            }}
+                            onClick={() => {
+                              setLoginNameQuery(emp.namaLengkap);
+                              setSelectedLoginEmployeeId(emp.idPegawai);
+                              setShowNameDropdown(false);
+                              setLoginError(null);
+                            }}
+                            className={`w-full text-left px-3 py-2.5 min-h-[44px] flex items-center justify-between gap-2 transition-colors ${
+                              isSelected ? 'bg-emerald-50' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-900 truncate">
+                                {emp.namaLengkap}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {emp.jabatan}
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          matchingEmployees.map((emp, idx) => {
-                            const isSelected =
-                              selectedLoginEmployee?.idPegawai === emp.idPegawai ||
-                              idx === highlightedIndex;
-                            return (
-                              <button
-                                key={`${emp.idPegawai}-${idx}`}
-                                type="button"
-                                onMouseDown={(e) => {
-                                  // Gunakan onMouseDown agar di HP maupun Laptop pilihan langsung tereksekusi sebelum input blur
-                                  e.preventDefault();
-                                  setLoginNameQuery(emp.namaLengkap);
-                                  setSelectedLoginEmployeeId(emp.idPegawai);
-                                  setShowNameDropdown(false);
-                                  setLoginError(null);
-                                }}
-                                onClick={() => {
-                                  setLoginNameQuery(emp.namaLengkap);
-                                  setSelectedLoginEmployeeId(emp.idPegawai);
-                                  setShowNameDropdown(false);
-                                  setLoginError(null);
-                                }}
-                                className={`w-full text-left px-3.5 py-2.5 min-h-[48px] flex items-center justify-between gap-3 transition-colors ${
-                                  isSelected ? 'bg-[#d9fdd3]/70' : 'hover:bg-[#f0f2f5]'
-                                }`}
-                              >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <div className="w-9 h-9 rounded-full bg-[#008069] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                                    {getInitials(emp.namaLengkap)}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <div className="text-xs sm:text-sm font-bold text-[#111b21] truncate">
-                                      {emp.namaLengkap}
-                                    </div>
-                                    <div className="text-[11px] text-[#54656f] truncate">
-                                      {emp.jabatan}
-                                    </div>
-                                  </div>
-                                </div>
-                                <CheckCheck className="w-4 h-4 text-[#00a884] shrink-0" />
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    )}
-
-                    {/* Gelembung Hijau WhatsApp (#d9fdd3) saat Nama Pegawai Terpilih */}
-                    {selectedLoginEmployee && !showNameDropdown && (
-                      <div className="mt-2 p-2.5 rounded-xl bg-[#d9fdd3] border border-[#b7f0ad] flex items-center justify-between gap-3 text-xs shadow-2xs">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-[#008069] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
-                            {getInitials(selectedLoginEmployee.namaLengkap)}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-bold text-[#111b21] text-xs sm:text-sm truncate">
-                              {selectedLoginEmployee.namaLengkap}
-                            </div>
-                            <div className="text-[#54656f] text-[11px] truncate">
-                              {selectedLoginEmployee.jabatan}
-                            </div>
-                          </div>
-                        </div>
-                        <CheckCircle2 className="w-5 h-5 text-[#008069] shrink-0" />
-                      </div>
+                            <CheckCircle2
+                              className={`w-4 h-4 shrink-0 ${
+                                isSelected ? 'text-emerald-700' : 'text-slate-300'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })
                     )}
                   </div>
+                )}
 
-                  {/* INPUT 2: PASSWORD */}
-                  <div>
-                    <label
-                      htmlFor="login-password"
-                      className="block text-xs sm:text-sm font-bold text-[#111b21] mb-1.5"
-                    >
-                      Password
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-[#54656f] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="login-password"
-                        type={showPassword ? 'text' : 'password'}
-                        value={loginPassword}
-                        onFocus={() => setShowNameDropdown(false)}
-                        onChange={(e) => {
-                          setLoginPassword(e.target.value);
-                          setLoginError(null);
-                        }}
-                        placeholder="Password / Tanggal Lahir (ddmmyyyy)"
-                        className="w-full min-h-[46px] pl-10 pr-11 py-2.5 text-sm sm:text-base font-mono tracking-wider bg-[#f0f2f5] border border-[#d1d7db] rounded-xl text-[#111b21] placeholder:text-[#667781] placeholder:font-sans placeholder:tracking-normal focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00a884] focus:border-[#00a884] transition-all"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-[#54656f] hover:text-[#111b21] rounded-full hover:bg-slate-200/70"
-                        title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                      >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
+                {selectedLoginEmployee && !showNameDropdown && (
+                  <div className="mt-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-emerald-950 block truncate">
+                        {selectedLoginEmployee.namaLengkap}
+                      </span>
+                      <span className="text-[11px] text-emerald-800 block truncate">
+                        {selectedLoginEmployee.jabatan}
+                      </span>
                     </div>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                   </div>
-
-                  {/* TOMBOL MASUK WHATSAPP (SELALU AKTIF & RESPONSIF) */}
-                  <div className="pt-1">
-                    <button
-                      type="submit"
-                      disabled={isLoggingIn}
-                      className="w-full min-h-[48px] py-3 px-5 text-sm sm:text-base font-bold text-white bg-[#00a884] hover:bg-[#008069] active:scale-[0.99] disabled:opacity-70 rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                    >
-                      {isLoggingIn ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Memverifikasi & Masuk...</span>
-                        </>
-                      ) : (
-                        <>
-                          <LogIn className="w-4 h-4" />
-                          <span>Masuk ke Aplikasi</span>
-                        </>
-                      )}
-                    </button>
-                    <p className="text-center text-[11px] sm:text-xs text-[#54656f] mt-3">
-                      Apabila gagal login silakan menghubungi Admin SDM Pesantren Al-Andalus
-                    </p>
-                  </div>
-                </form>
+                )}
               </div>
-            </div>
+
+              {/* Input Password */}
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Password / Tanggal Lahir
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={loginPassword}
+                    onFocus={() => setShowNameDropdown(false)}
+                    onChange={(e) => {
+                      setLoginPassword(e.target.value);
+                      setLoginError(null);
+                    }}
+                    placeholder="ddmmyyyy"
+                    className="w-full min-h-[44px] pl-9 pr-10 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isLoggingIn}
+                className="w-full min-h-[44px] py-2.5 px-4 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isLoggingIn ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Memverifikasi...</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-4 h-4" />
+                    <span>Masuk</span>
+                  </>
+                )}
+              </button>
+
+              <p className="text-center text-[11px] text-slate-500">
+                Kendala login? Hubungi Admin SDM Pesantren Al-Andalus.
+              </p>
+            </form>
           </div>
         </div>
 
-        {/* Footer Singkat Halaman Login */}
-        <div className="relative z-10 text-center py-2.5 px-4 text-[11px] text-[#54656f]">
-          Pesantren Islam Internasional Al-Andalus · Formulir Resmi AIS-FRM-SEK.02.11 Rev. 1
-        </div>
+        <footer className="text-center pt-6 text-[11px] text-slate-400">
+          Divisi SDM &amp; Penjaminan Mutu · AIS-FRM-SEK.02.11 Rev. 1
+        </footer>
       </div>
     );
   }
 
-  // Filter menu berdasarkan Role Pengguna (dengan subtitle ala daftar chat WhatsApp)
+  const normalizedCurrentRole = normalizeUserRole(currentUser.role);
+
+  const handleLogout = () => {
+    saveUserSession(null, false);
+    setIsAdminSdmSession(false);
+    setCurrentUser(null);
+  };
+
+  // Menu Navigasi Minimalis (1 Baris Bersih)
   const navItems: {
     id: ActiveMenu;
     label: string;
-    subtitle: string;
     icon: React.ReactNode;
     roles: string[];
     badge?: number;
   }[] = [
     {
       id: 'dashboard',
-      label: 'Beranda & Chat Pengajuan',
-      subtitle: 'Ringkasan status & gelembung riwayat izin/cuti',
+      label: 'Beranda',
       icon: <LayoutDashboard className="w-4 h-4" />,
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'permohonan_baru',
-      label: 'Kirim Permohonan Baru',
-      subtitle: 'Formulir izin, cuti & tanda tangan digital',
+      label: 'Ajukan Izin / Cuti',
       icon: <FilePlus2 className="w-4 h-4" />,
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'persetujuan',
-      label: 'Persetujuan & Disposisi',
-      subtitle: 'Verifikasi Atasan Langsung & Mudir Unit',
+      label: 'Persetujuan',
       icon: <CheckSquare className="w-4 h-4" />,
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
-      id: 'master_pegawai',
-      label: 'Kontak Master Pegawai',
-      subtitle: 'Database NIP/NIY, Tanggal Lahir & jabatan',
-      icon: <Users className="w-4 h-4" />,
-      roles: ['ADMIN SDM', 'SUPER ADMIN'],
-    },
-    {
-      id: 'ketentuan',
-      label: 'Ketentuan Izin & Cuti',
-      subtitle: '16 aturan resmi Pesantren Al-Andalus',
-      icon: <BookOpen className="w-4 h-4" />,
-      roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
-    },
-    {
       id: 'arsip',
-      label: 'Arsip Dokumen PDF',
-      subtitle: 'Formulir resmi AIS-FRM-SEK.02.11 Rev. 1',
+      label: 'Arsip PDF',
       icon: <Archive className="w-4 h-4" />,
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
+      id: 'ketentuan',
+      label: 'Ketentuan',
+      icon: <BookOpen className="w-4 h-4" />,
+      roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
+    },
+    {
+      id: 'master_pegawai',
+      label: 'Data Pegawai',
+      icon: <Users className="w-4 h-4" />,
+      roles: ['ADMIN SDM', 'SUPER ADMIN'],
+    },
+    {
       id: 'laporan',
-      label: 'Laporan & Rekap SDM',
-      subtitle: 'Ekspor rekapitulasi bulanan & tahunan',
+      label: 'Laporan SDM',
       icon: <FileBarChart2 className="w-4 h-4" />,
       roles: ['ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'notifikasi',
-      label: 'Pesan Notifikasi Masuk',
-      subtitle: 'Pemberitahuan persetujuan & status dokumen',
+      label: 'Notifikasi',
       icon: <Bell className="w-4 h-4" />,
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
       badge: unreadNotifCount,
     },
     {
       id: 'database_backend',
-      label: 'Google Sheets & Koneksi',
-      subtitle: 'Sinkronisasi 2 arah Spreadsheet (9 Sheet)',
+      label: 'Google Sheets',
       icon: <Database className="w-4 h-4" />,
       roles: ['ADMIN SDM', 'SUPER ADMIN'],
     },
   ];
 
-  const allowedNavItems = navItems.filter((item) => item.roles.includes(currentUser.role));
+  const allowedNavItems = navItems.filter((item) => item.roles.includes(normalizedCurrentRole));
   const currentMenuMeta =
     allowedNavItems.find((i) => i.id === activeMenu) || allowedNavItems[0];
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#efeae2] wa-chat-bg flex flex-col lg:flex-row">
-      {/* OVERLAY MOBILE DRAWER */}
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-50 flex flex-col lg:flex-row">
+      {/* Overlay Mobile Drawer */}
       {mobileSidebarOpen && (
         <div
           onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
         />
       )}
 
-      {/* SIDEBAR KIRI GAYA DAFTAR CHAT WHATSAPP WEB */}
+      {/* SIDEBAR MINIMALIS */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-[85vw] max-w-80 lg:w-80 xl:w-88 bg-white border-r border-[#d1d7db] flex flex-col justify-between transition-transform duration-200 lg:static lg:h-full lg:translate-x-0 shrink-0 ${
-          mobileSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 lg:static lg:h-full lg:translate-x-0 shrink-0 ${
+          mobileSidebarOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
         }`}
       >
         <div className="flex-1 flex flex-col min-h-0">
-          {/* Header Profil Pengguna Sidebar Kiri ala WhatsApp Web (#f0f2f5) */}
-          <div className="bg-[#f0f2f5] px-4 py-3 border-b border-[#d1d7db] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#008069] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                {getInitials(currentUser.namaPengguna)}
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[#111b21] truncate">
-                  {currentUser.namaPengguna}
-                </div>
-                <div className="text-[11px] text-[#54656f] truncate">
-                  {currentUser.role} · {currentUser.unit}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(false)}
-              className="lg:hidden p-2 text-[#54656f] hover:text-[#111b21] rounded-full hover:bg-[#d1d7db]/40"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Sub-bar Identitas Pesantren dengan Logo Resmi Al-Andalus */}
-          <div className="px-3.5 py-2.5 bg-[#f8f9fa] border-b border-[#e9edef] flex items-center justify-between text-[11px] text-[#54656f]">
-            <div className="flex items-center gap-2 truncate">
+          {/* Brand Header */}
+          <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src={AL_ANDALUS_LOGO_PATH}
                 alt="Logo Al-Andalus"
                 referrerPolicy="no-referrer"
-                className="w-4 h-5 object-contain shrink-0"
+                className="w-6 h-6 object-contain shrink-0"
               />
-              <span className="font-bold text-[#008069] truncate">
-                SIM Izin & Cuti Al-Andalus
+              <span className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                SIM Al-Andalus
               </span>
             </div>
-            <span className="font-mono text-[10px] text-[#667781] tabular-nums">{wibTime}</span>
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(false)}
+              className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+              aria-label="Tutup menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          {/* Daftar Menu Gaya Chat List WhatsApp */}
-          <nav className="flex-1 overflow-y-auto divide-y divide-[#f0f2f5]">
+          {/* Menu Navigasi */}
+          <nav className="flex-1 overflow-y-auto p-3 space-y-1">
             {allowedNavItems.map((item) => {
               const isActive = activeMenu === item.id;
               return (
@@ -1232,41 +1118,20 @@ export function App() {
                     setActiveMenu(item.id);
                     setMobileSidebarOpen(false);
                   }}
-                  className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-3 transition-colors ${
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                     isActive
-                      ? 'bg-[#e9edef] border-l-4 border-[#00a884]'
-                      : 'bg-white hover:bg-[#f5f6f6]'
+                      ? 'bg-emerald-50 text-emerald-800 font-semibold'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                        isActive
-                          ? 'bg-[#00a884] text-white shadow-2xs'
-                          : 'bg-[#f0f2f5] text-[#54656f]'
-                      }`}
-                    >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className={isActive ? 'text-emerald-700' : 'text-slate-400'}>
                       {item.icon}
-                    </div>
-                    <div className="min-w-0">
-                      <div
-                        className={`text-xs truncate ${
-                          isActive
-                            ? 'font-bold text-[#008069]'
-                            : 'font-semibold text-[#111b21]'
-                        }`}
-                      >
-                        {item.label}
-                      </div>
-                      <div className="text-[11px] text-[#667781] truncate flex items-center gap-1 mt-0.5">
-                        <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb] shrink-0" />
-                        <span className="truncate">{item.subtitle}</span>
-                      </div>
-                    </div>
-                  </div>
-
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </span>
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="min-w-5 h-5 px-1.5 text-[10px] font-mono font-bold bg-[#25D366] text-white rounded-full flex items-center justify-center shrink-0">
+                    <span className="font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
                       {item.badge}
                     </span>
                   )}
@@ -1276,28 +1141,33 @@ export function App() {
           </nav>
         </div>
 
-        {/* Footer Sidebar Kiri: Beralih Mode Pegawai (Khusus ADMIN SDM, Langsung Tanpa Tanggal Lahir), Ubah Password & Keluar */}
-        <div className="p-3.5 bg-[#f0f2f5] border-t border-[#d1d7db] space-y-2 text-xs">
-          {(currentUser.role === 'ADMIN SDM' || isAdminSdmSession) && (
-            <div>
-              <label className="block text-[11px] font-semibold text-[#54656f] mb-1">
-                Pindah Mode Pegawai / Role (Khusus Admin SDM):
-              </label>
-              <select
-                value={currentUser.userId}
-                onChange={(e) => handleRequestSwitchAccount(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs bg-white text-[#111b21] border border-[#d1d7db] rounded-lg font-medium focus:outline-none focus:ring-2 focus:ring-[#00a884]"
-              >
-                {store.USERS.map((u, idx) => (
-                  <option key={`${u.userId}-${idx}`} value={u.userId}>
-                    {u.namaPengguna} ({u.role})
-                  </option>
-                ))}
-              </select>
+        {/* Footer Sidebar: Profil, Switch Akun Admin SDM, Password & Keluar */}
+        <div className="p-3 border-t border-slate-200 space-y-2.5 text-xs">
+          <div className="px-1">
+            <div className="font-semibold text-slate-900 truncate">
+              {currentUser.namaPengguna}
             </div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {normalizedCurrentRole} · {currentUser.unit}
+            </div>
+          </div>
+
+          {(normalizedCurrentRole === 'ADMIN SDM' || isAdminSdmSession) && (
+            <select
+              value={currentUser.userId}
+              onChange={(e) => handleRequestSwitchAccount(e.target.value)}
+              aria-label="Pindah akun pegawai"
+              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {store.USERS.map((u, idx) => (
+                <option key={`${u.userId}-${idx}`} value={u.userId}>
+                  {u.namaPengguna} ({normalizeUserRole(u.role)})
+                </option>
+              ))}
+            </select>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -1305,110 +1175,85 @@ export function App() {
                 setShowChangePassModal(true);
                 setMobileSidebarOpen(false);
               }}
-              className="min-h-[38px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold text-[#008069] bg-white border border-[#d1d7db] hover:bg-[#d9fdd3]/50 rounded-lg transition-colors"
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              Ubah Password
+              Password
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                saveUserSession(null, false);
-                setIsAdminSdmSession(false);
-                setCurrentUser(null);
-              }}
-              className="min-h-[38px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-bold text-red-700 bg-white border border-[#d1d7db] hover:bg-red-50 rounded-lg transition-colors"
+              onClick={handleLogout}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-red-700 bg-white border border-slate-200 hover:bg-red-50 rounded-lg transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Keluar Sesi
+              Keluar
             </button>
           </div>
         </div>
       </aside>
 
-      {/* AREA CHAT / KONTEN UTAMA KANAN (SCROLL INDEPENDEN DI LAPTOP) */}
+      {/* KONTEN UTAMA */}
       <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto pb-16 lg:pb-0">
-        {/* TOP HEADER BAR KHAS WHATSAPP (#008069) */}
-        <header className="bg-[#008069] text-white px-3.5 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3 shadow-xs sticky top-0 z-20 shrink-0">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        {/* Top Bar Ringkas */}
+        <header className="h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-2 -ml-1 text-white/95 hover:text-white rounded-full hover:bg-white/10"
-              aria-label="Buka Menu"
+              className="lg:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+              aria-label="Buka menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="w-9 h-9 rounded-full bg-white/15 border border-white/30 flex items-center justify-center shrink-0">
-              {currentMenuMeta?.icon}
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-bold tracking-tight text-white truncate">
-                {currentMenuMeta?.label || 'SIM Izin & Cuti Al-Andalus'}
-              </div>
-              <div className="text-[11px] text-white/85 truncate">
-                {currentUser.namaPengguna} · {currentUser.role} ({currentUser.unit})
-              </div>
-            </div>
+            <span className="text-sm font-semibold text-slate-900 truncate">
+              {currentMenuMeta?.label || 'Beranda'}
+            </span>
+            <span className="hidden sm:inline text-slate-300">/</span>
+            <span className="hidden sm:inline text-xs text-slate-500 truncate">
+              {currentUser.namaPengguna}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setEditingRequest(null);
                 setActiveMenu('permohonan_baru');
               }}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#25D366] hover:bg-[#1da851] text-[#111b21] rounded-full transition-colors shadow-2xs"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-colors whitespace-nowrap"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
-              <span>Ajukan Izin/Cuti</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setChangePassMsg(null);
-                setShowChangePassModal(true);
-              }}
-              className="p-2 text-white/90 hover:text-white rounded-full hover:bg-white/10 transition-colors"
-              title="Ubah Password Saya"
-            >
-              <KeyRound className="w-4 h-4" />
+              Ajukan
             </button>
 
             <button
               type="button"
               onClick={() => setActiveMenu('notifikasi')}
-              className="relative p-2 text-white/90 hover:text-white rounded-full hover:bg-white/10 transition-colors"
-              title="Pesan Notifikasi"
+              className="relative p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+              aria-label="Notifikasi"
             >
               <Bell className="w-4 h-4" />
               {unreadNotifCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 px-1.5 py-0.2 text-[10px] font-mono font-bold bg-[#25D366] text-[#111b21] rounded-full">
-                  {unreadNotifCount}
-                </span>
+                <span className="absolute top-1 right-1 w-2 h-2 bg-emerald-600 rounded-full" />
               )}
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setIsAdminSdmSession(false);
-                setCurrentUser(null);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-full transition-colors"
+              onClick={handleLogout}
+              className="p-2 text-slate-500 hover:text-red-700 rounded-lg hover:bg-slate-100 transition-colors"
               title="Keluar Sesi"
+              aria-label="Keluar Sesi"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Keluar</span>
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>
 
-        {/* VIEWPORT KONTEN DINAMIS DI ATAS KANVAS CHAT WHATSAPP */}
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl w-full mx-auto">
+        {/* Viewport Konten */}
+        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
           {activeMenu === 'dashboard' && (
             <DashboardView
               store={store}
@@ -1493,71 +1338,53 @@ export function App() {
           )}
 
           {activeMenu === 'notifikasi' && (
-            <div className="space-y-4 max-w-4xl mx-auto">
-              {/* Banner Kuning ala Pesan Sistem WhatsApp */}
-              <div className="bg-[#fff5c4] border border-[#e6daa6] rounded-xl px-4 py-2.5 text-center text-xs text-[#54656f] shadow-2xs">
-                🔒 Pesan notifikasi pengajuan izin, persetujuan Atasan Langsung, dan keputusan Mudir Unit tercatat otomatis di Sheet <strong>NOTIFIKASI</strong>.
-              </div>
-
-              <div className="bg-white border border-[#d1d7db] rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+            <div className="space-y-4 max-w-3xl mx-auto">
+              <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-bold text-[#111b21]">
-                    Riwayat Pesan Notifikasi Masuk ({myNotifications.length})
-                  </h2>
-                  <p className="text-xs text-[#667781]">
-                    Klik Tandai Dibaca untuk mengubah centang menjadi biru (✓✓).
+                  <h1 className="text-lg font-bold text-slate-900">Notifikasi</h1>
+                  <p className="text-xs text-slate-500">
+                    {myNotifications.length} pemberitahuan tercatat
                   </p>
                 </div>
                 {unreadNotifCount > 0 && (
                   <button
                     type="button"
                     onClick={handleMarkAllNotificationsRead}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#00a884] hover:bg-[#008069] rounded-full shadow-2xs"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg"
                   >
-                    <CheckCheck className="w-4 h-4" />
+                    <CheckCheck className="w-3.5 h-3.5" />
                     Tandai Semua Dibaca
                   </button>
                 )}
               </div>
 
               {myNotifications.length === 0 ? (
-                <div className="bg-white border border-[#d1d7db] rounded-xl p-8 text-center text-xs text-[#667781]">
-                  Belum ada pesan notifikasi untuk akun Anda.
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+                  Belum ada notifikasi.
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
                   {myNotifications.map((n) => {
                     const isUnread = n.statusDibaca === 'BELUM DIBACA';
                     return (
                       <div
                         key={n.idNotifikasi}
-                        className={`p-3.5 sm:p-4 rounded-xl border shadow-2xs flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
-                          isUnread
-                            ? 'bg-[#d9fdd3] border-[#b7f0ad]'
-                            : 'bg-white border-[#d1d7db]'
+                        className={`p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
+                          isUnread ? 'bg-emerald-50/40' : ''
                         }`}
                       >
                         <div className="space-y-1 text-xs min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-[#008069]">{n.judul}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900">{n.judul}</span>
                             {isUnread && (
-                              <span className="px-2 py-0.5 text-[10px] font-bold bg-[#25D366] text-white rounded-full">
-                                PESAN BARU
+                              <span className="text-[11px] font-semibold text-emerald-700">
+                                · Baru
                               </span>
                             )}
                           </div>
-                          <p className="text-[#111b21] leading-relaxed">{n.pesan}</p>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#667781] pt-1">
-                            <span>Penerima: {n.emailPenerima}</span>
-                            <span>·</span>
-                            <span>Ref: {n.idPermohonan}</span>
-                            <span>·</span>
-                            <span className="font-mono tabular-nums">{n.waktuDibuat}</span>
-                            <CheckCheck
-                              className={`w-4 h-4 ${
-                                isUnread ? 'text-[#667781]' : 'text-[#53bdeb]'
-                              }`}
-                            />
+                          <p className="text-slate-600 leading-relaxed">{n.pesan}</p>
+                          <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                            {n.waktuDibuat} · Ref {n.idPermohonan}
                           </div>
                         </div>
 
@@ -1565,9 +1392,9 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => handleMarkNotificationRead(n.idNotifikasi)}
-                            className="self-end sm:self-start px-3 py-1.5 text-xs font-bold text-[#008069] bg-white border border-[#00a884]/40 hover:bg-[#f0f2f5] rounded-full shrink-0"
+                            className="self-start px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shrink-0"
                           >
-                            Tandai Dibaca
+                            Dibaca
                           </button>
                         )}
                       </div>
@@ -1587,37 +1414,24 @@ export function App() {
           )}
         </main>
 
-        {/* FOOTER RESMI */}
-        <footer className="bg-[#f0f2f5] border-t border-[#d1d7db] px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row items-center justify-between text-[11px] sm:text-xs text-[#54656f] gap-1.5 shrink-0">
-          <div className="flex items-center gap-2 text-center sm:text-left">
-            <ShieldCheck className="w-4 h-4 text-[#008069] shrink-0" />
-            <span>
-              Sistem Informasi Permohonan Izin & Cuti Pegawai — Pesantren Islam Internasional Al-Andalus
-            </span>
-          </div>
-          <div className="font-mono text-[11px]">
-            Formulir: AIS-FRM-SEK.02.11 Rev. 1 · Database: 9 Sheet
-          </div>
+        {/* Footer Ringkas */}
+        <footer className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-white flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-1 shrink-0">
+          <span>Pesantren Islam Internasional Al-Andalus · SIM Izin &amp; Cuti</span>
+          <span className="font-mono tabular-nums">AIS-FRM-SEK.02.11 · {wibTime}</span>
         </footer>
       </div>
 
-      {/* NAVIGASI BAWAH KHUSUS MOBILE (GAYA TAB BAR WHATSAPP MOBILE) */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#d1d7db] grid grid-cols-5 h-16 px-1 shadow-lg">
+      {/* Navigasi Bawah Mobile Ringkas */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 h-14">
         <button
           type="button"
           onClick={() => setActiveMenu('dashboard')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-            activeMenu === 'dashboard' ? 'text-[#008069] font-bold' : 'text-[#54656f]'
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+            activeMenu === 'dashboard' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
           }`}
         >
-          <div
-            className={`px-3 py-1 rounded-full ${
-              activeMenu === 'dashboard' ? 'bg-[#d9fdd3]' : ''
-            }`}
-          >
-            <LayoutDashboard className="w-4 h-4" />
-          </div>
-          <span>Chat</span>
+          <LayoutDashboard className="w-4 h-4" />
+          <span>Beranda</span>
         </button>
         <button
           type="button"
@@ -1625,101 +1439,70 @@ export function App() {
             setEditingRequest(null);
             setActiveMenu('permohonan_baru');
           }}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-            activeMenu === 'permohonan_baru' ? 'text-[#008069] font-bold' : 'text-[#54656f]'
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+            activeMenu === 'permohonan_baru' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
           }`}
         >
-          <div
-            className={`px-3 py-1 rounded-full ${
-              activeMenu === 'permohonan_baru' ? 'bg-[#d9fdd3]' : ''
-            }`}
-          >
-            <FilePlus2 className="w-4 h-4" />
-          </div>
+          <FilePlus2 className="w-4 h-4" />
           <span>Ajukan</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveMenu('persetujuan')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-            activeMenu === 'persetujuan' ? 'text-[#008069] font-bold' : 'text-[#54656f]'
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+            activeMenu === 'persetujuan' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
           }`}
         >
-          <div
-            className={`px-3 py-1 rounded-full ${
-              activeMenu === 'persetujuan' ? 'bg-[#d9fdd3]' : ''
-            }`}
-          >
-            <CheckSquare className="w-4 h-4" />
-          </div>
+          <CheckSquare className="w-4 h-4" />
           <span>Approval</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveMenu('arsip')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-            activeMenu === 'arsip' ? 'text-[#008069] font-bold' : 'text-[#54656f]'
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+            activeMenu === 'arsip' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
           }`}
         >
-          <div
-            className={`px-3 py-1 rounded-full ${
-              activeMenu === 'arsip' ? 'bg-[#d9fdd3]' : ''
-            }`}
-          >
-            <Archive className="w-4 h-4" />
-          </div>
+          <Archive className="w-4 h-4" />
           <span>Arsip</span>
         </button>
         <button
           type="button"
           onClick={() => setMobileSidebarOpen(true)}
-          className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#54656f]"
+          className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-500"
         >
-          <div className="px-3 py-1 rounded-full">
-            <Menu className="w-4 h-4" />
-          </div>
+          <Menu className="w-4 h-4" />
           <span>Menu</span>
           {unreadNotifCount > 0 && (
-            <span className="absolute top-1.5 right-3 px-1.5 text-[9px] font-bold bg-[#25D366] text-white rounded-full">
-              {unreadNotifCount}
-            </span>
+            <span className="absolute top-2 right-5 w-1.5 h-1.5 bg-emerald-600 rounded-full" />
           )}
         </button>
       </nav>
 
-      {/* MODAL UBAH PASSWORD MANDIRI PEGAWAI */}
+      {/* Modal Ubah Password */}
       {showChangePassModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-white border border-[#d1d7db] rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
-            <div className="bg-[#008069] text-white px-5 py-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <KeyRound className="w-5 h-5 text-[#d9fdd3]" />
-                <div>
-                  <h3 className="text-sm font-bold">Ubah Password Saya</h3>
-                  <p className="text-[11px] text-white/85">
-                    {currentUser.namaPengguna} ({currentUser.role})
-                  </p>
-                </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-sm w-full shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Ubah Password</h3>
+                <p className="text-[11px] text-slate-500">{currentUser.namaPengguna}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowChangePassModal(false)}
-                className="p-1.5 text-white/80 hover:text-white rounded-full"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSaveMyNewPassword} className="p-5 space-y-3.5 text-xs">
-              <div className="bg-[#fff5c4] border border-[#e6daa6] rounded-xl p-2.5 text-[#54656f]">
-                🔒 Password baru yang Anda simpan akan langsung berlaku dan otomatis tersinkron ke sheet <strong>USERS</strong> di Google Spreadsheet.
-              </div>
-
               {changePassMsg && (
                 <div
-                  className={`p-3 rounded-xl border font-medium ${
+                  className={`p-3 rounded-lg border ${
                     changePassMsg.type === 'success'
-                      ? 'bg-[#d9fdd3] border-[#b7f0ad] text-[#111b21]'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                       : 'bg-red-50 border-red-200 text-red-900'
                   }`}
                 >
@@ -1728,21 +1511,21 @@ export function App() {
               )}
 
               <div>
-                <label className="block font-bold text-[#111b21] mb-1">
-                  Password Saat Ini / Tanggal Lahir (ddmmyyyy)
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Password Saat Ini
                 </label>
                 <input
                   type="password"
                   required
                   value={oldPassInput}
                   onChange={(e) => setOldPassInput(e.target.value)}
-                  placeholder="Masukkan password lama..."
-                  className="w-full px-3.5 py-2.5 bg-[#f0f2f5] border border-[#d1d7db] rounded-xl font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00a884]"
+                  placeholder="Password lama / ddmmyyyy"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-[#111b21] mb-1">
+                <label className="block font-semibold text-slate-700 mb-1">
                   Password Baru
                 </label>
                 <input
@@ -1750,13 +1533,13 @@ export function App() {
                   required
                   value={newPassInput}
                   onChange={(e) => setNewPassInput(e.target.value)}
-                  placeholder="Minimal 4 karakter / angka..."
-                  className="w-full px-3.5 py-2.5 bg-[#f0f2f5] border border-[#d1d7db] rounded-xl font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00a884]"
+                  placeholder="Minimal 4 karakter"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-[#111b21] mb-1">
+                <label className="block font-semibold text-slate-700 mb-1">
                   Konfirmasi Password Baru
                 </label>
                 <input
@@ -1764,8 +1547,8 @@ export function App() {
                   required
                   value={confirmPassInput}
                   onChange={(e) => setConfirmPassInput(e.target.value)}
-                  placeholder="Ketik ulang password baru..."
-                  className="w-full px-3.5 py-2.5 bg-[#f0f2f5] border border-[#d1d7db] rounded-xl font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00a884]"
+                  placeholder="Ulangi password baru"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
@@ -1773,15 +1556,15 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setShowChangePassModal(false)}
-                  className="px-4 py-2 font-semibold text-[#54656f] bg-[#f0f2f5] hover:bg-[#e9edef] rounded-xl"
+                  className="px-3.5 py-2 font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
                 >
-                  Tutup
+                  Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-bold text-white bg-[#00a884] hover:bg-[#008069] rounded-xl"
+                  className="px-4 py-2 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
                 >
-                  Simpan Password Baru
+                  Simpan
                 </button>
               </div>
             </form>

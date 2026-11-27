@@ -8,6 +8,7 @@ import {
   getTimestamp,
   getVisibleLeaveRequests,
   isRequestOwnedByUser,
+  normalizeUserRole,
   recordActivity,
   resolveClearArchiveUrl,
   saveDatabase,
@@ -78,8 +79,9 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
   const [editingPolicy, setEditingPolicy] = useState<LeavePolicy | null>(null);
   const [policyNoteMessage, setPolicyNoteMessage] = useState<string | null>(null);
 
+  const normalizedRole = normalizeUserRole(currentUser.role);
   const isAdminSdm =
-    currentUser.role === 'ADMIN SDM' || currentUser.role === 'SUPER ADMIN';
+    normalizedRole === 'ADMIN SDM' || normalizedRole === 'SUPER ADMIN';
 
   const pesantrenHolidays = useMemo(() => getPesantrenHolidays(store), [store]);
 

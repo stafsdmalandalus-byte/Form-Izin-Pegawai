@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   ApprovalRecord,
   DocumentArchive,
@@ -28,24 +28,18 @@ import {
   generateApprovalResultMessageToApplicant,
   generateFollowUpMessageText,
 } from '../utils/messageShareHelper';
-import {
-  fetchWhatsAppServerStatus,
-  triggerWhatsAppAutomation,
-  WhatsAppServerStatus,
-} from '../services/whatsappNotificationService';
+import { triggerWhatsAppAutomation } from '../services/whatsappNotificationService';
 import {
   CheckCircle2,
-  XCircle,
   RotateCcw,
   FileText,
   Archive,
   Eye,
   Download,
   MessageSquareShare,
-  Smartphone,
-  UserCheck,
   Lock,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 import { ShareMessageModal } from './ShareMessageModal';
 
@@ -80,20 +74,12 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
-  const [waServerStatus, setWaServerStatus] = useState<WhatsAppServerStatus | null>(null);
+  const [listFilter, setListFilter] = useState<'PENDING' | 'ALL'>('ALL');
+  const [showLetterPreview, setShowLetterPreview] = useState(true);
+  const decisionPanelRef = useRef<HTMLDivElement | null>(null);
 
   const isApproverSigned = hasValidSignature(approverSignature);
   const isApprovalSubmitLocked = decisionType === 'SETUJUI' && !isApproverSigned;
-
-  const refreshWaStatus = () => {
-    fetchWhatsAppServerStatus().then((st) => {
-      if (st) setWaServerStatus(st);
-    });
-  };
-
-  useEffect(() => {
-    refreshWaStatus();
-  }, [store.PERMOHONAN.length]);
 
   useEffect(() => {
     if (initialFocusRequestId) {
@@ -121,7 +107,6 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     ) {
       return true;
     }
-    // Jika akun masih tercatat PEGAWAI tapi membuka surat bawahan (bukan milik sendiri) via link WA atau idAtasanLangsung
     return !isRequestOwnedByUser(req, currentUser, store);
   };
 
@@ -143,6 +128,16 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     return normalizedActorRole === 'ADMIN SDM' || normalizedActorRole === 'SUPER ADMIN';
   };
 
+  const pendingActionRequests = useMemo(
+    () =>
+      visibleRequests.filter(
+        (r) => canActAsSupervisor(r) || canActAsMudir(r) || canActAsAdminSdmArchive(r)
+      ),
+    [visibleRequests, normalizedActorRole, isActorActive]
+  );
+
+  const displayedRequests = listFilter === 'PENDING' ? pendingActionRequests : visibleRequests;
+
   const handleOpenDecisionPanel = (
     req: LeaveRequest,
     defaultDecision: 'SETUJUI' | 'TOLAK' | 'MINTA REVISI'
@@ -153,9 +148,13 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     setApproverSignature('');
     setPanelError(null);
     setFeedback(null);
+    setShowLetterPreview(true);
+    setTimeout(() => {
+      decisionPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
   };
 
-  // Otomatis buka panel tanda tangan / fokus surat jika dibuka dari tautan cepat WhatsApp (?req=...)
+  // Otomatis buka panel tanda tangan jika dibuka dari tautan cepat WhatsApp (?req=...)
   useEffect(() => {
     if (!initialFocusRequestId) return;
     const targetReq = store.PERMOHONAN.find(
@@ -186,7 +185,9 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       'SUPER ADMIN',
     ]);
     if (!perm.valid) {
-      setFeedback({ type: 'error', text: perm.message || 'Akses ditolak' });
+      const msg = perm.message || 'Akses ditolak';
+      setPanelError(msg);
+      setFeedback({ type: 'error', text: msg });
       return;
     }
 
@@ -194,16 +195,14 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
     if (decisionType === 'SETUJUI' && !hasValidSignature(approverSignature)) {
       const msg =
-        'Atasan Langsung wajib membubuhkan tanda tangan digital yang sah sebelum menyetujui permohonan.';
+        'Atasan Langsung wajib membubuhkan tanda tangan digital sebelum menyetujui permohonan.';
       setPanelError(msg);
-      setFeedback({ type: 'error', text: msg });
       return;
     }
 
     if ((decisionType === 'TOLAK' || decisionType === 'MINTA REVISI') && !catatan.trim()) {
-      const msg = `Atasan Langsung wajib mengisi catatan alasan untuk keputusan ${decisionType}.`;
+      const msg = `Isi catatan alasan untuk keputusan ${decisionType}.`;
       setPanelError(msg);
-      setFeedback({ type: 'error', text: msg });
       return;
     }
 
@@ -257,7 +256,6 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     };
     updatedStore.PERSETUJUAN = [approvalRecord, ...updatedStore.PERSETUJUAN];
 
-    // Kirim notifikasi ke Pegawai
     const applicantUser = updatedStore.USERS.find(
       (u) => u.idPegawai === selectedRequest.idPegawai
     );
@@ -267,21 +265,22 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         applicantUser.userId,
         applicantUser.email,
         `Keputusan Atasan Langsung: ${decisionType}`,
-        `Permohonan ${selectedRequest.nomorPermohonan} telah diproses oleh Atasan Langsung (${currentUser.namaPengguna}) dengan status: ${nextStatusPermohonan}. Catatan: ${catatan || '-'}`,
+        `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh ${currentUser.namaPengguna} (${nextStatusPermohonan}). Catatan: ${catatan || '-'}`,
         selectedRequest.idPermohonan
       );
     }
 
-    // Jika disetujui, kirim notifikasi ke Mudir Unit
     if (decisionType === 'SETUJUI') {
-      const mudirUser = updatedStore.USERS.find((u) => u.role === 'MUDIR UNIT');
+      const mudirUser = updatedStore.USERS.find(
+        (u) => normalizeUserRole(u.role) === 'MUDIR UNIT'
+      );
       if (mudirUser) {
         createNotification(
           updatedStore,
           mudirUser.userId,
           mudirUser.email,
-          'Permohonan Menunggu Persetujuan Mudir Unit',
-          `Permohonan ${selectedRequest.nomorPermohonan} atas nama ${selectedRequest.namaPegawai} telah disetujui Atasan Langsung dan menunggu persetujuan Mudir Unit.`,
+          'Menunggu Persetujuan Mudir Unit',
+          `Permohonan ${selectedRequest.nomorPermohonan} (${selectedRequest.namaPegawai}) telah disetujui Atasan Langsung dan menunggu persetujuan Mudir Unit.`,
           selectedRequest.idPermohonan
         );
       }
@@ -304,7 +303,6 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     setSelectedRequest(null);
 
     if (updatedReqObj) {
-      // Jika Atasan Langsung MENYETUJUI: otomatis buka WhatsApp ke Mudir Unit & tampilkan modal kirim WA ke Mudir
       if (decisionType === 'SETUJUI') {
         const applicantEmp = updatedStore.MASTER_PEGAWAI.find(
           (e) => e.idPegawai === updatedReqObj.idPegawai
@@ -345,7 +343,6 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         a.click();
         document.body.removeChild(a);
 
-        // Buka juga jendela Kirim WA (tujuan Mudir) sebagai cadangan bila perlu memilih nomor / melampirkan PDF
         setShareMessageRequest(updatedReqObj);
       }
 
@@ -354,21 +351,16 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         updatedReqObj,
         'KEPUTUSAN_ATASAN',
         currentUser
-      ).then((waRes) => {
+      ).then(() => {
         onStoreUpdate({ ...updatedStore });
-        refreshWaStatus();
-        setFeedback({
-          type: 'success',
-          text:
-            decisionType === 'SETUJUI'
-              ? `Keputusan & tanda tangan Atasan Langsung untuk ${updatedReqObj.nomorPermohonan} berhasil disimpan dan otomatis diteruskan ke WhatsApp Mudir Unit. ${waRes.summaryText}`
-              : `Keputusan Atasan Langsung (${decisionType}) untuk nomor ${updatedReqObj.nomorPermohonan} berhasil disimpan. ${waRes.summaryText}`,
-        });
       });
-    } else {
+
       setFeedback({
         type: 'success',
-        text: `Keputusan Atasan Langsung (${decisionType}) untuk nomor ${selectedRequest.nomorPermohonan} berhasil disimpan.`,
+        text:
+          decisionType === 'SETUJUI'
+            ? `Disetujui & ditandatangani. Permohonan ${updatedReqObj.nomorPermohonan} otomatis diteruskan ke WhatsApp Mudir Unit.`
+            : `Keputusan Atasan (${decisionType}) untuk ${updatedReqObj.nomorPermohonan} berhasil disimpan.`,
       });
     }
   };
@@ -383,7 +375,9 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       'SUPER ADMIN',
     ]);
     if (!perm.valid) {
-      setFeedback({ type: 'error', text: perm.message || 'Akses ditolak' });
+      const msg = perm.message || 'Akses ditolak';
+      setPanelError(msg);
+      setFeedback({ type: 'error', text: msg });
       return;
     }
 
@@ -391,16 +385,14 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
     if (decisionType === 'SETUJUI' && !hasValidSignature(approverSignature)) {
       const msg =
-        'Mudir Unit wajib membubuhkan tanda tangan digital yang sah sebelum menyetujui permohonan dan menerbitkan PDF resmi.';
+        'Mudir Unit wajib membubuhkan tanda tangan digital sebelum menyetujui dan menerbitkan PDF resmi.';
       setPanelError(msg);
-      setFeedback({ type: 'error', text: msg });
       return;
     }
 
     if ((decisionType === 'TOLAK' || decisionType === 'MINTA REVISI') && !catatan.trim()) {
-      const msg = `Mudir Unit wajib mengisi catatan alasan untuk keputusan ${decisionType}.`;
+      const msg = `Isi catatan alasan untuk keputusan ${decisionType}.`;
       setPanelError(msg);
-      setFeedback({ type: 'error', text: msg });
       return;
     }
 
@@ -457,7 +449,6 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     };
     updatedStore.PERSETUJUAN = [approvalRecord, ...updatedStore.PERSETUJUAN];
 
-    // Jika disetujui Mudir: Otomatis buat Arsip Dokumen PDF & kirim notifikasi ke Pegawai dan Admin SDM (Tahap 4)
     if (decisionType === 'SETUJUI') {
       const archiveEntry: DocumentArchive = {
         idDokumen: `DOC-${String(updatedStore.ARSIP_DOKUMEN.length + 1).padStart(4, '0')}`,
@@ -471,14 +462,16 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       };
       updatedStore.ARSIP_DOKUMEN = [archiveEntry, ...updatedStore.ARSIP_DOKUMEN];
 
-      const sdmUsers = updatedStore.USERS.filter((u) => u.role === 'ADMIN SDM');
+      const sdmUsers = updatedStore.USERS.filter(
+        (u) => normalizeUserRole(u.role) === 'ADMIN SDM'
+      );
       sdmUsers.forEach((sdm) => {
         createNotification(
           updatedStore,
           sdm.userId,
           sdm.email,
           'Permohonan Disetujui Mudir — Siap Diarsipkan SDM',
-          `Permohonan ${selectedRequest.nomorPermohonan} (${selectedRequest.namaPegawai}) telah disetujui Mudir Unit. Dokumen PDF ${pdfFilename} telah dibuat otomatis.`,
+          `Permohonan ${selectedRequest.nomorPermohonan} (${selectedRequest.namaPegawai}) telah disetujui Mudir Unit.`,
           selectedRequest.idPermohonan
         );
       });
@@ -494,8 +487,8 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         applicantUser.email,
         `Keputusan Mudir Unit: ${decisionType}`,
         decisionType === 'SETUJUI'
-          ? `Alhamdulillah, permohonan ${selectedRequest.nomorPermohonan} telah DISETUJUI oleh Mudir Unit. Dokumen PDF resmi (${pdfFilename}) siap diunduh.`
-          : `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh Mudir Unit dengan status ${nextStatusPermohonan}. Catatan: ${catatan}`,
+          ? `Permohonan ${selectedRequest.nomorPermohonan} telah DISETUJUI oleh Mudir Unit. PDF resmi siap diunduh.`
+          : `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh Mudir Unit (${nextStatusPermohonan}). Catatan: ${catatan}`,
         selectedRequest.idPermohonan
       );
     }
@@ -517,13 +510,11 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     setSelectedRequest(null);
 
     if (updatedReqObj) {
-      // 1. Jika DISETUJUI Mudir: Otomatis buka WA ke Pegawai (Pemohon) + generate PDF A4 & upload ke Folder Google Drive "Arsip izin ISO" via GAS
       if (decisionType === 'SETUJUI') {
         const applicantEmp = updatedStore.MASTER_PEGAWAI.find(
           (e) => e.idPegawai === updatedReqObj.idPegawai
         );
 
-        // Langsung buka WhatsApp ke Pegawai dengan pesan persetujuan + tautan unduh PDF
         const waMsgToApplicant = generateApprovalResultMessageToApplicant(
           updatedReqObj,
           'SETUJUI'
@@ -550,41 +541,35 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
             }
           );
         } catch {
-          // fallback tetap mengarah ke folder Arsip izin ISO
+          // fallback folder Arsip izin ISO
         }
       }
 
-      // 2. Kirim notifikasi WhatsApp otomatis via API server ke Pemohon, Atasan & Pegawai Pengganti
       triggerWhatsAppAutomation(
         updatedStore,
         updatedReqObj,
         'KEPUTUSAN_MUDIR',
         currentUser
-      ).then((waRes) => {
+      ).then(() => {
         onStoreUpdate({ ...updatedStore });
-        refreshWaStatus();
-        setFeedback({
-          type: 'success',
-          text:
-            decisionType === 'SETUJUI'
-              ? `Permohonan ${updatedReqObj.nomorPermohonan} berhasil DISETUJUI, PDF resmi (${pdfFilename}) diarsipkan ke "${ARSIP_IZIN_ISO_FOLDER_NAME}", dan otomatis diarahkan ke WA Pegawai. ${waRes.summaryText}`
-              : `Keputusan Mudir Unit (${decisionType}) berhasil disimpan. ${waRes.summaryText}`,
-        });
       });
-    } else {
+
       setFeedback({
         type: 'success',
         text:
           decisionType === 'SETUJUI'
-            ? `Permohonan ${selectedRequest.nomorPermohonan} berhasil DISETUJUI. Dokumen PDF resmi (${pdfFilename}) otomatis dibuat.`
-            : `Keputusan Mudir Unit (${decisionType}) berhasil disimpan.`,
+            ? `Permohonan ${updatedReqObj.nomorPermohonan} disetujui, PDF resmi diterbitkan ke "${ARSIP_IZIN_ISO_FOLDER_NAME}", dan WA ke Pegawai dibuka.`
+            : `Keputusan Mudir (${decisionType}) untuk ${updatedReqObj.nomorPermohonan} berhasil disimpan.`,
       });
     }
   };
 
   const handleArchiveBySdm = (req: LeaveRequest) => {
     const perm = validatePermission(currentUser, ['ADMIN SDM', 'SUPER ADMIN']);
-    if (!perm.valid) return;
+    if (!perm.valid) {
+      setFeedback({ type: 'error', text: perm.message || 'Akses ditolak.' });
+      return;
+    }
 
     const updatedStore = { ...store };
     const ts = getTimestamp();
@@ -618,87 +603,68 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         updatedReqObj,
         'DIARSIPKAN_SDM',
         currentUser
-      ).then((waRes) => {
+      ).then(() => {
         onStoreUpdate({ ...updatedStore });
-        refreshWaStatus();
-        setFeedback({
-          type: 'success',
-          text: `Permohonan ${req.nomorPermohonan} telah resmi diarsipkan oleh Divisi SDM. ${waRes.summaryText}`,
-        });
       });
     }
+    setFeedback({
+      type: 'success',
+      text: `Permohonan ${req.nomorPermohonan} berhasil diarsipkan oleh Divisi SDM.`,
+    });
+  };
+
+  const getStatusTextClass = (status: string) => {
+    if (status === 'DISETUJUI' || status === 'DIARSIPKAN') return 'text-emerald-700';
+    if (status.includes('DITOLAK')) return 'text-red-600';
+    if (status.includes('REVISI')) return 'text-amber-700';
+    return 'text-amber-700';
   };
 
   return (
-    <div className="space-y-6">
-      <div className="border-b border-slate-200 pb-4">
-        <h2 className="text-xl font-bold text-slate-900">
-          Daftar Permohonan & Alur Tanda Tangan Berjenjang via HP
-        </h2>
-        <p className="text-sm text-slate-600">
-          Pegawai tidak perlu meminta tanda tangan kertas secara tatap muka. Seluruh tanda tangan dilakukan langsung di layar HP masing-masing pejabat secara berurutan.
-        </p>
-      </div>
+    <div className="space-y-5">
+      {/* Header & Filter Ringkas */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+            Persetujuan &amp; Disposisi
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Tanda tangan berjenjang: Pemohon → Atasan Langsung → Mudir Unit → PDF Resmi
+          </p>
+        </div>
 
-      {/* ALUR VISUAL 4 TAHAP BAGAIMANA PEGAWAI MENDAPATKAN TTD ATASAN & MUDIR VIA HP */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5">
-        <h3 className="text-xs font-bold text-emerald-950 uppercase tracking-wide mb-3">
-          Bagaimana Cara Pegawai Mendapatkan Tanda Tangan Atasan Langsung & Persetujuan Mudir Unit?
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-            <div className="font-mono font-bold text-emerald-900 mb-1">TAHAP 1 · HP PEGAWAI</div>
-            <div className="font-semibold text-slate-900 mb-1">
-              Pegawai Mengajukan & TTD di Layar HP
-            </div>
-            <p className="text-slate-600 leading-relaxed">
-              Pegawai membuka aplikasi di HP, mengisi alasan izin/cuti, menggoreskan tanda tangan jari di layar HP, lalu klik <strong>Kirim Permohonan</strong>.
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-            <div className="font-mono font-bold text-emerald-900 mb-1">
-              TAHAP 2 · HP ATASAN LANGSUNG
-            </div>
-            <div className="font-semibold text-slate-900 mb-1">
-              Notifikasi Masuk & TTD Atasan di HP
-            </div>
-            <p className="text-slate-600 leading-relaxed">
-              Sistem otomatis mengirim notifikasi ke akun <strong>Atasan Langsung</strong> (sesuai kolom <code className="font-mono">ID Atasan Langsung</code>). Atasan membuka HP, klik <strong>Proses Atasan</strong>, lalu tanda tangan di layar HP-nya.
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-            <div className="font-mono font-bold text-emerald-900 mb-1">
-              TAHAP 3 · HP MUDIR UNIT
-            </div>
-            <div className="font-semibold text-slate-900 mb-1">
-              Persetujuan & TTD Mudir Unit di HP
-            </div>
-            <p className="text-slate-600 leading-relaxed">
-              Begitu disetujui Atasan, permohonan otomatis diteruskan ke akun <strong>Mudir Unit</strong>. Mudir membuka HP, klik <strong>Keputusan Mudir</strong>, dan membubuhkan tanda tangan di layar HP.
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
-            <div className="font-mono font-bold text-emerald-950 mb-1">
-              TAHAP 4 · OTOMATIS JADI PDF RESMI
-            </div>
-            <div className="font-semibold text-emerald-950 mb-1">
-              3 Tanda Tangan Terkumpul di PDF
-            </div>
-            <p className="text-slate-700 leading-relaxed">
-              Saat Mudir menyetujui, sistem otomatis menyatukan ke-3 tanda tangan (Pemohon, Atasan, Mudir) ke formulir resmi <code className="font-mono">AIS-FRM-SEK.02.11</code>. Pegawai & SDM langsung bisa mengunduh PDF-nya.
-            </p>
-          </div>
+        <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setListFilter('PENDING')}
+            className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap ${
+              listFilter === 'PENDING'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Perlu Tindakan ({pendingActionRequests.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setListFilter('ALL')}
+            className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap ${
+              listFilter === 'ALL'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Semua ({visibleRequests.length})
+          </button>
         </div>
       </div>
 
+      {/* Notifikasi Hasil Aksi */}
       {feedback && (
         <div
-          className={`p-4 rounded-lg border text-sm flex items-center justify-between ${
+          className={`px-4 py-3 rounded-xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : 'bg-red-50 border-red-200 text-red-900'
           }`}
         >
@@ -706,215 +672,185 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-xs font-semibold underline ml-4"
+            className="text-slate-500 hover:text-slate-800 shrink-0"
+            aria-label="Tutup"
           >
-            Tutup
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* STATUS GATEWAY NOTIFIKASI WHATSAPP OTOMATIS (API SERVER TWILIO / FONNTE) */}
-      {waServerStatus && (
-        <div className="bg-white border border-emerald-200 rounded-lg p-4 space-y-2.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold text-emerald-950">
-              <Smartphone className="w-4 h-4 text-[#008069]" />
-              <span>
-                Integrasi Notifikasi WhatsApp Otomatis (API Endpoint:{' '}
-                <code className="font-mono">/api/whatsapp/send</code>)
-              </span>
-            </div>
-            <span className="px-2.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono font-semibold">
-              Provider: {waServerStatus.provider}
-            </span>
-          </div>
-          <p className="text-slate-600">
-            Setiap kali <strong>permohonan baru dibuat</strong> atau <strong>status berubah</strong> (Disetujui/Ditolak/Revisi oleh Atasan Langsung maupun Mudir Unit), sistem secara otomatis mengirimkan pesan WhatsApp ke nomor penerima melalui API server.
-          </p>
-          {waServerStatus.recentDispatches.length > 0 && (
-            <div className="pt-1 border-t border-slate-100 space-y-1">
-              <div className="font-semibold text-slate-700">
-                Riwayat Pengiriman Notifikasi WhatsApp Otomatis Terbaru:
-              </div>
-              <div className="max-h-28 overflow-y-auto divide-y divide-slate-100">
-                {waServerStatus.recentDispatches.slice(0, 5).map((d) => (
-                  <div key={d.id} className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div>
-                      <span className="font-mono font-bold text-emerald-900">{d.nomorPermohonan}</span>
-                      {' · '}
-                      <span className="font-semibold text-slate-800">
-                        Ke: {d.recipientRole} ({d.recipientName} / {d.recipientPhone})
-                      </span>
-                      {' — '}
-                      <span className="text-slate-500">{d.detail}</span>
-                    </div>
-                    <span className="font-mono text-slate-400">{d.timestamp}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* PANEL TINDAKAN PERSETUJUAN ATASAN / MUDIR (DILENGKAPI SURAT PERMOHONAN RESMI AIS-FRM-SEK.02.11) */}
+      {/* PANEL KEPUTUSAN & TANDA TANGAN (LANGSUNG DI ATAS SAAT AKTIF) */}
       {selectedRequest && (
-        <div className="bg-white border-2 border-[#008069] rounded-xl p-4 sm:p-6 space-y-5 shadow-md">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <div>
-              <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#d9fdd3] text-[#008069] text-[11px] font-bold mb-1">
+        <div
+          ref={decisionPanelRef}
+          className="bg-white border border-emerald-600 rounded-xl p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-emerald-700">
                 {selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
-                  ? 'TAHAP 2 · PERSETUJUAN & TANDA TANGAN ATASAN LANGSUNG'
-                  : 'TAHAP 3 · KEPUTUSAN & TANDA TANGAN MUDIR UNIT'}
-              </span>
-              <h3 className="text-base font-bold text-slate-900">
-                Surat Permohonan Izin / Cuti — {selectedRequest.nomorPermohonan}
-              </h3>
-              <p className="text-xs text-slate-600">
-                Pemohon: <strong>{selectedRequest.namaPegawai}</strong> ({selectedRequest.bidang} /{' '}
-                {selectedRequest.unit}) · Keperluan:{' '}
-                <strong>
-                  {selectedRequest.jenisPermohonan} — {selectedRequest.kategoriKeperluan}
-                </strong>
+                  ? 'Persetujuan Atasan Langsung'
+                  : 'Persetujuan Mudir Unit'}
+                {' · '}
+                <span className="font-mono">{selectedRequest.nomorPermohonan}</span>
+              </div>
+              <h2 className="text-base font-bold text-slate-900 mt-0.5">
+                {selectedRequest.namaPegawai}
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {selectedRequest.jenisPermohonan} — {selectedRequest.kategoriKeperluan} ·{' '}
+                <span className="font-mono tabular-nums">
+                  {selectedRequest.tanggalMulai} s/d {selectedRequest.tanggalSelesai} ({selectedRequest.jumlahHari})
+                </span>
               </p>
             </div>
             <button
               type="button"
               onClick={() => setSelectedRequest(null)}
-              className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg shrink-0"
+              aria-label="Tutup panel"
             >
-              Tutup Panel
+              <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* TAMPILAN SURAT RESMI LENGKAP AGAR ATASAN / MUDIR LANGSUNG MELIHAT ISI SURAT YANG DITANDATANGANI */}
-          <div className="bg-slate-100 border border-slate-300 rounded-xl p-2.5 sm:p-4 max-h-[420px] overflow-y-auto">
-            <OfficialLetterPaper
-              compact
-              employee={store.MASTER_PEGAWAI.find(
-                (e) => e.idPegawai === selectedRequest.idPegawai
-              )}
-              request={{
-                ...selectedRequest,
-                ttdAtasanUrl:
-                  selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN' &&
-                  decisionType === 'SETUJUI' &&
-                  approverSignature
-                    ? approverSignature
-                    : selectedRequest.ttdAtasanUrl,
-                namaAtasan:
-                  selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
-                    ? currentUser.namaPengguna
-                    : selectedRequest.namaAtasan,
-                ttdMudirUrl:
-                  selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR' &&
-                  decisionType === 'SETUJUI' &&
-                  approverSignature
-                    ? approverSignature
-                    : selectedRequest.ttdMudirUrl,
-                namaMudir:
-                  selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR'
-                    ? currentUser.namaPengguna
-                    : selectedRequest.namaMudir,
-              }}
-            />
+          {/* Toggle Pratinjau Surat A4 */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowLetterPreview((prev) => !prev)}
+              className="text-xs font-medium text-emerald-700 hover:underline inline-flex items-center gap-1"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              {showLetterPreview ? 'Sembunyikan Pratinjau Surat A4' : 'Lihat Pratinjau Surat A4'}
+            </button>
+
+            {showLetterPreview && (
+              <div className="mt-2 bg-slate-50 border border-slate-200 rounded-xl p-2 sm:p-3 max-h-[360px] overflow-y-auto">
+                <OfficialLetterPaper
+                  compact
+                  employee={store.MASTER_PEGAWAI.find(
+                    (e) => e.idPegawai === selectedRequest.idPegawai
+                  )}
+                  request={{
+                    ...selectedRequest,
+                    ttdAtasanUrl:
+                      selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN' &&
+                      decisionType === 'SETUJUI' &&
+                      approverSignature
+                        ? approverSignature
+                        : selectedRequest.ttdAtasanUrl,
+                    namaAtasan:
+                      selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
+                        ? currentUser.namaPengguna
+                        : selectedRequest.namaAtasan,
+                    ttdMudirUrl:
+                      selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR' &&
+                      decisionType === 'SETUJUI' &&
+                      approverSignature
+                        ? approverSignature
+                        : selectedRequest.ttdMudirUrl,
+                    namaMudir:
+                      selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR'
+                        ? currentUser.namaPengguna
+                        : selectedRequest.namaMudir,
+                  }}
+                />
+              </div>
+            )}
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-800 mb-1.5">
-              1. Pilih Keputusan ({selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN' ? 'Atasan Langsung' : 'Mudir Unit'}):
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Pilihan Keputusan */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Keputusan</label>
+            <div className="inline-flex flex-wrap gap-1.5">
               {(['SETUJUI', 'MINTA REVISI', 'TOLAK'] as const).map((opt) => (
                 <button
                   key={opt}
                   type="button"
-                  onClick={() => setDecisionType(opt)}
-                  className={`px-4 py-2.5 text-xs font-bold rounded-lg border transition-colors ${
+                  onClick={() => {
+                    setDecisionType(opt);
+                    setPanelError(null);
+                  }}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
                     decisionType === opt
                       ? opt === 'SETUJUI'
-                        ? 'bg-[#008069] text-white border-[#008069]'
+                        ? 'bg-emerald-700 text-white border-emerald-700'
                         : opt === 'MINTA REVISI'
                         ? 'bg-amber-600 text-white border-amber-600'
-                        : 'bg-red-700 text-white border-red-700'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        : 'bg-red-600 text-white border-red-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  {opt === 'SETUJUI' ? '✓ SETUJUI SURAT INI' : opt}
+                  {opt === 'SETUJUI' ? 'Setujui' : opt === 'MINTA REVISI' ? 'Minta Revisi' : 'Tolak'}
                 </button>
               ))}
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              2. Catatan / Disposisi{' '}
-              {(decisionType === 'TOLAK' || decisionType === 'MINTA REVISI') && (
-                <span className="text-red-600">(Wajib Diisi)</span>
+          {/* Catatan */}
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700">
+              Catatan{' '}
+              {(decisionType === 'TOLAK' || decisionType === 'MINTA REVISI') ? (
+                <span className="text-red-600">(Wajib)</span>
+              ) : (
+                <span className="text-slate-400 font-normal">(Opsional)</span>
               )}
             </label>
-            <textarea
-              rows={2}
+            <input
+              type="text"
               value={catatan}
               onChange={(e) => setCatatan(e.target.value)}
               placeholder={
                 decisionType === 'SETUJUI'
-                  ? 'Catatan persetujuan (opsional)...'
-                  : 'Tuliskan alasan penolakan atau poin yang harus direvisi oleh pegawai...'
+                  ? 'Tambahkan catatan singkat jika perlu...'
+                  : 'Tuliskan alasan penolakan atau poin revisi...'
               }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
+          {/* Tanda Tangan Digital */}
           {decisionType === 'SETUJUI' && (
-            <>
-              <SignaturePad
-                label={`3. Tanda Tangan Digital (${
-                  selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
-                    ? 'Atasan Langsung'
-                    : 'Mudir Unit'
-                }: ${currentUser.namaPengguna})`}
-                signerName={currentUser.namaPengguna}
-                signerRole={
-                  selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
-                    ? 'ATASAN LANGSUNG'
-                    : 'MUDIR UNIT'
+            <SignaturePad
+              label={`Tanda Tangan (${
+                selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
+                  ? 'Atasan Langsung'
+                  : 'Mudir Unit'
+              })`}
+              signerName={currentUser.namaPengguna}
+              signerRole={
+                selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
+                  ? 'ATASAN LANGSUNG'
+                  : 'MUDIR UNIT'
+              }
+              storageKey={currentUser.idPegawai}
+              value={approverSignature}
+              required
+              showError={Boolean(panelError) && !isApproverSigned}
+              onChange={(val) => {
+                setApproverSignature(val);
+                if (hasValidSignature(val)) {
+                  setPanelError(null);
                 }
-                storageKey={currentUser.idPegawai}
-                value={approverSignature}
-                required
-                showError={Boolean(panelError) && !isApproverSigned}
-                onChange={(val) => {
-                  setApproverSignature(val);
-                  if (hasValidSignature(val)) {
-                    setPanelError(null);
-                  }
-                }}
-              />
-
-              {!isApproverSigned && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-amber-700 shrink-0" />
-                  <span>
-                    <strong>Tombol Persetujuan Terkunci:</strong> Goreskan tanda tangan digital Anda terlebih dahulu pada kotak di atas agar surat tidak terluput dari tanda tangan pejabat.
-                  </span>
-                </div>
-              )}
-            </>
+              }}
+            />
           )}
 
           {panelError && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-900 text-xs font-semibold flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-700 shrink-0" />
+            <div className="px-3 py-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{panelError}</span>
             </div>
           )}
 
-          <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setSelectedRequest(null)}
-              className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg"
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
             >
               Batal
             </button>
@@ -923,21 +859,21 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                 type="button"
                 disabled={isApprovalSubmitLocked}
                 onClick={handleExecuteSupervisorDecision}
-                className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-lg transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
                   isApprovalSubmitLocked
-                    ? 'text-slate-400 bg-slate-200 border border-slate-300 cursor-not-allowed'
-                    : 'text-white bg-[#00a884] hover:bg-[#008069] shadow-xs'
+                    ? 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
+                    : 'text-white bg-emerald-700 hover:bg-emerald-800'
                 }`}
               >
                 {isApprovalSubmitLocked ? (
                   <>
                     <Lock className="w-3.5 h-3.5" />
-                    Tanda Tangan Dulu untuk Menyetujui
+                    Tanda Tangan Dulu
                   </>
                 ) : decisionType === 'SETUJUI' ? (
-                  'Simpan TTD Atasan & Teruskan ke WA Mudir'
+                  'Simpan TTD & Teruskan ke WA Mudir'
                 ) : (
-                  'Simpan Keputusan Atasan Langsung'
+                  'Simpan Keputusan'
                 )}
               </button>
             ) : (
@@ -945,21 +881,21 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                 type="button"
                 disabled={isApprovalSubmitLocked}
                 onClick={handleExecuteMudirDecision}
-                className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold rounded-lg transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
                   isApprovalSubmitLocked
-                    ? 'text-slate-400 bg-slate-200 border border-slate-300 cursor-not-allowed'
-                    : 'text-white bg-[#00a884] hover:bg-[#008069] shadow-xs'
+                    ? 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
+                    : 'text-white bg-emerald-700 hover:bg-emerald-800'
                 }`}
               >
                 {isApprovalSubmitLocked ? (
                   <>
                     <Lock className="w-3.5 h-3.5" />
-                    Tanda Tangan Dulu untuk Menyetujui & Terbitkan PDF
+                    Tanda Tangan Dulu
                   </>
                 ) : decisionType === 'SETUJUI' ? (
-                  'Simpan TTD Mudir, Terbitkan PDF & Kabari WA Pegawai'
+                  'Simpan TTD, Terbitkan PDF & WA Pegawai'
                 ) : (
-                  'Simpan Keputusan Mudir Unit'
+                  'Simpan Keputusan'
                 )}
               </button>
             )}
@@ -967,432 +903,178 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         </div>
       )}
 
-      {/* DAFTAR PERMOHONAN: KARTU RESPONSIF DI HP & TABEL DI LAPTOP */}
-      {visibleRequests.length === 0 ? (
-        <div className="bg-white border border-[#d1d7db] rounded-xl p-8 text-center shadow-2xs">
-          <FileText className="w-8 h-8 text-[#008069] mx-auto mb-2" />
-          <p className="text-sm font-bold text-[#111b21]">
-            Belum Ada Data Permohonan Izin / Cuti
+      {/* DAFTAR PERMOHONAN RINGKAS */}
+      {displayedRequests.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-1">
+          <FileText className="w-7 h-7 text-slate-300 mx-auto mb-2" />
+          <p className="text-sm font-semibold text-slate-800">
+            {listFilter === 'PENDING'
+              ? 'Tidak ada permohonan yang menunggu tindakan Anda.'
+              : 'Belum ada data permohonan.'}
           </p>
-          <p className="text-xs text-[#667781] mt-1">
-            Permohonan yang diajukan sesuai hak akses Anda akan tampil di sini.
+          <p className="text-xs text-slate-500">
+            Permohonan yang masuk sesuai kewenangan Anda akan tampil di sini.
           </p>
         </div>
       ) : (
-        <>
-          {/* TAMPILAN KARTU GELEMBUNG WHATSAPP DI HP (MOBILE VIEW < 768px) */}
-          <div className="md:hidden space-y-3">
-            {visibleRequests.map((req) => {
-              const isApproved =
-                req.statusPermohonan === 'DISETUJUI' || req.statusPermohonan === 'DIARSIPKAN';
-              return (
-                <div
-                  key={req.idPermohonan}
-                  className="bg-white border border-[#d1d7db] rounded-xl p-4 shadow-2xs space-y-3 text-xs"
-                >
-                  <div className="flex items-start justify-between gap-2 border-b border-[#f0f2f5] pb-2.5">
-                    <div>
-                      <span className="font-mono font-bold text-[#008069]">
-                        {req.nomorPermohonan}
-                      </span>
-                      <h4 className="font-bold text-[#111b21] text-sm mt-0.5">
-                        {req.namaPegawai}
-                      </h4>
-                      <p className="text-[11px] text-[#667781]">
-                        {req.bidang} · {req.unit}
-                      </p>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                        isApproved
-                          ? 'bg-[#d9fdd3] text-[#008069]'
-                          : 'bg-[#fff5c4] text-[#54656f]'
-                      }`}
-                    >
+        <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          {displayedRequests.map((req) => {
+            const isApproved =
+              req.statusPermohonan === 'DISETUJUI' || req.statusPermohonan === 'DIARSIPKAN';
+            const isMine = isRequestOwnedByUser(req, currentUser, store);
+            const canEditMine =
+              isMine &&
+              (req.statusPermohonan === 'DRAFT' ||
+                req.statusPermohonan === 'PERLU REVISI ATASAN' ||
+                req.statusPermohonan === 'PERLU REVISI MUDIR');
+
+            return (
+              <div
+                key={req.idPermohonan}
+                className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <span className="font-semibold text-slate-900 text-sm">
+                      {req.namaPegawai}
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span className="font-mono text-slate-500 tabular-nums">
+                      {req.nomorPermohonan}
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span className={`font-semibold ${getStatusTextClass(req.statusPermohonan)}`}>
                       {req.statusPermohonan}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-[11px] text-[#667781] block">Keperluan:</span>
-                      <strong className="text-[#008069]">{req.jenisPermohonan}</strong> —{' '}
-                      {req.kategoriKeperluan}
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#667781] block">Tanggal & Durasi:</span>
-                      <span className="font-mono font-semibold text-[#111b21]">
-                        {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
-                      </span>
-                    </div>
+                  <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-medium text-slate-800">
+                      {req.jenisPermohonan} — {req.kategoriKeperluan}
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span className="font-mono tabular-nums">
+                      {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span>{req.unit}</span>
                   </div>
 
-                  <div className="text-[11px] text-[#54656f] bg-[#f0f2f5] p-2.5 rounded-lg space-y-1">
-                    <div>
-                      Atasan: <strong>{req.statusAtasan}</strong> · Mudir:{' '}
-                      <strong>{req.statusMudir}</strong>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#d1d7db] text-[10px] font-bold">
-                      <span
-                        className={`px-1.5 py-0.5 rounded ${
-                          hasValidSignature(req.ttdPemohonUrl)
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        TTD Pemohon {hasValidSignature(req.ttdPemohonUrl) ? '✓' : '✗'}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded ${
-                          hasValidSignature(req.ttdAtasanUrl)
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        TTD Atasan {hasValidSignature(req.ttdAtasanUrl) ? '✓' : '—'}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded ${
-                          hasValidSignature(req.ttdMudirUrl)
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        TTD Mudir {hasValidSignature(req.ttdMudirUrl) ? '✓' : '—'}
-                      </span>
-                    </div>
+                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>
+                      TTD Pemohon {hasValidSignature(req.ttdPemohonUrl) ? '✓' : '✗'}
+                    </span>
+                    <span>·</span>
+                    <span>
+                      Atasan {hasValidSignature(req.ttdAtasanUrl) ? '✓' : '—'}
+                    </span>
+                    <span>·</span>
+                    <span>
+                      Mudir {hasValidSignature(req.ttdMudirUrl) ? '✓' : '—'}
+                    </span>
                     {req.namaPegawaiPengganti && req.namaPegawaiPengganti !== '-' && (
-                      <div className="text-[#008069] font-semibold flex items-center gap-1 pt-1 border-t border-[#d1d7db]">
-                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          Badal/Pengganti: {req.namaPegawaiPengganti}
-                          {req.catatanDelegasiTugas && req.catatanDelegasiTugas !== '-'
-                            ? ` (${req.catatanDelegasiTugas})`
-                            : ''}
+                      <>
+                        <span>·</span>
+                        <span className="text-emerald-700">
+                          Badal: {req.namaPegawaiPengganti}
                         </span>
-                      </div>
-                    )}
-                    {isApproved && (
-                      <div className="pt-1 border-t border-[#d1d7db]">
-                        Folder Arsip ISO:{' '}
-                        <a
-                          href={req.urlPdf && req.urlPdf.startsWith('https://drive.google.com/') ? req.urlPdf : ARSIP_IZIN_ISO_FOLDER_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[#008069] font-mono font-bold underline break-all"
-                        >
-                          {ARSIP_IZIN_ISO_FOLDER_NAME}
-                        </a>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Tombol Aksi Mobile */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {canActAsSupervisor(req) && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
-                          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#00a884] hover:bg-[#008069] rounded-xl"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          Proses Atasan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDecisionPanel(req, 'TOLAK')}
-                          className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          Tolak
-                        </button>
                       </>
-                    )}
-
-                    {canActAsMudir(req) && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
-                          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#00a884] hover:bg-[#008069] rounded-xl"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          Keputusan Mudir
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDecisionPanel(req, 'TOLAK')}
-                          className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          Tolak
-                        </button>
-                      </>
-                    )}
-
-                    {canActAsAdminSdmArchive(req) && (
-                      <button
-                        type="button"
-                        onClick={() => handleArchiveBySdm(req)}
-                        className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#008069] rounded-xl"
-                      >
-                        <Archive className="w-4 h-4" />
-                        Arsipkan SDM
-                      </button>
-                    )}
-
-                    {req.statusPermohonan !== 'DRAFT' && (
-                      <button
-                        type="button"
-                        onClick={() => setShareMessageRequest(req)}
-                        className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1da851] rounded-xl"
-                      >
-                        <MessageSquareShare className="w-3.5 h-3.5" />
-                        Kirim WA
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => onPreviewOfficialPdf(req)}
-                      className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-[#111b21] bg-[#f0f2f5] rounded-xl"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Formulir
-                    </button>
-
-                    {isApproved && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          generateOfficialLeavePDF(
-                            req,
-                            store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai),
-                            'download'
-                          )
-                        }
-                        className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold text-[#008069] bg-[#d9fdd3] border border-[#b7f0ad] rounded-xl"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Unduh PDF
-                      </button>
                     )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
 
-          {/* TAMPILAN TABEL DI LAPTOP (DESKTOP VIEW >= 768px) */}
-          <div className="hidden md:block bg-white border border-[#d1d7db] rounded-xl overflow-x-auto shadow-2xs">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[#008069] text-white font-semibold">
-                  <th className="py-3 px-3">Nomor Permohonan</th>
-                  <th className="py-3 px-3">Nama Pegawai & Unit</th>
-                  <th className="py-3 px-3">Jenis & Kategori</th>
-                  <th className="py-3 px-3">Tanggal & Durasi</th>
-                  <th className="py-3 px-3">Tahapan Persetujuan</th>
-                  <th className="py-3 px-3 text-right">Tindakan & Dokumen</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e9edef]">
-                {visibleRequests.map((req) => (
-                  <tr key={req.idPermohonan} className="hover:bg-[#f0f2f5]/60">
-                    <td className="py-3 px-3 font-mono font-bold text-[#008069] tabular-nums">
-                      {req.nomorPermohonan}
-                      <div className="text-[11px] font-normal text-[#667781]">
-                        {req.tanggalPengajuan}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-[#111b21]">{req.namaPegawai}</div>
-                      <div className="text-[11px] text-[#667781]">
-                        {req.bidang} · {req.unit}
-                      </div>
-                      {req.namaPegawaiPengganti && req.namaPegawaiPengganti !== '-' && (
-                        <div className="text-[11px] font-semibold text-[#008069] mt-0.5">
-                          Badal: {req.namaPegawaiPengganti}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-[#008069]">{req.jenisPermohonan}</div>
-                      <div className="text-[11px] text-[#54656f]">{req.kategoriKeperluan}</div>
-                    </td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-[#111b21]">
-                      <div>
-                        {req.tanggalMulai} s/d {req.tanggalSelesai}
-                      </div>
-                      <div className="font-sans font-bold text-[#008069]">{req.jumlahHari}</div>
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-[#111b21]">{req.statusPermohonan}</div>
-                      <div className="text-[11px] text-[#667781] mt-0.5">
-                        Atasan: {req.statusAtasan} · Mudir: {req.statusMudir}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px] font-bold">
-                        <span
-                          className={`px-1.5 py-0.5 rounded ${
-                            hasValidSignature(req.ttdPemohonUrl)
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-700'
-                          }`}
-                        >
-                          Pemohon {hasValidSignature(req.ttdPemohonUrl) ? '✓' : '✗'}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded ${
-                            hasValidSignature(req.ttdAtasanUrl)
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-200 text-slate-600'
-                          }`}
-                        >
-                          Atasan {hasValidSignature(req.ttdAtasanUrl) ? '✓' : '—'}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded ${
-                            hasValidSignature(req.ttdMudirUrl)
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-200 text-slate-600'
-                          }`}
-                        >
-                          Mudir {hasValidSignature(req.ttdMudirUrl) ? '✓' : '—'}
-                        </span>
-                      </div>
-                      {(req.catatanAtasan !== '-' || req.catatanMudir !== '-') && (
-                        <div className="text-[11px] text-amber-800 mt-1">
-                          {req.catatanAtasan !== '-' && `Catatan Atasan: ${req.catatanAtasan} `}
-                          {req.catatanMudir !== '-' && `| Catatan Mudir: ${req.catatanMudir}`}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-right space-x-1.5 whitespace-nowrap">
-                      {req.statusPermohonan !== 'DRAFT' && (
-                        <button
-                          type="button"
-                          onClick={() => setShareMessageRequest(req)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1da851] rounded-lg"
-                          title="Kirim pesan ringkasan permohonan & arahan tanda tangan ke Atasan Langsung / Mudir Unit"
-                        >
-                          <MessageSquareShare className="w-3.5 h-3.5" />
-                          Kirim WA
-                        </button>
-                      )}
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {canActAsSupervisor(req) && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Proses Atasan
+                    </button>
+                  )}
 
-                      <button
-                        type="button"
-                        onClick={() => onPreviewOfficialPdf(req)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#111b21] bg-[#f0f2f5] hover:bg-[#e9edef] rounded-lg"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Formulir PDF
-                      </button>
+                  {canActAsMudir(req) && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Keputusan Mudir
+                    </button>
+                  )}
 
-                      {(req.statusPermohonan === 'DISETUJUI' ||
-                        req.statusPermohonan === 'DIARSIPKAN') && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            generateOfficialLeavePDF(
-                              req,
-                              store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai),
-                              'download'
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-[#008069] bg-[#d9fdd3] border border-[#b7f0ad] hover:bg-[#b7f0ad] rounded-lg"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          Unduh PDF
-                        </button>
-                      )}
+                  {canActAsAdminSdmArchive(req) && (
+                    <button
+                      type="button"
+                      onClick={() => handleArchiveBySdm(req)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      Arsipkan
+                    </button>
+                  )}
 
-                      {req.idPegawai === currentUser.idPegawai &&
-                        (req.statusPermohonan === 'DRAFT' ||
-                          req.statusPermohonan === 'PERLU REVISI ATASAN' ||
-                          req.statusPermohonan === 'PERLU REVISI MUDIR') &&
-                        onEditRevisionRequest && (
-                          <button
-                            type="button"
-                            onClick={() => onEditRevisionRequest(req)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-lg"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            Perbaiki & Kirim Ulang
-                          </button>
-                        )}
+                  {req.statusPermohonan !== 'DRAFT' && (
+                    <button
+                      type="button"
+                      onClick={() => setShareMessageRequest(req)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <MessageSquareShare className="w-3.5 h-3.5" />
+                      WA
+                    </button>
+                  )}
 
-                      {canActAsSupervisor(req) && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-[#00a884] hover:bg-[#008069] rounded-lg"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Proses Atasan
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDecisionPanel(req, 'TOLAK')}
-                            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            Tolak
-                          </button>
-                        </>
-                      )}
+                  <button
+                    type="button"
+                    onClick={() => onPreviewOfficialPdf(req)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Surat
+                  </button>
 
-                      {canActAsMudir(req) && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-[#00a884] hover:bg-[#008069] rounded-lg"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Keputusan Mudir
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDecisionPanel(req, 'TOLAK')}
-                            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            Tolak
-                          </button>
-                        </>
-                      )}
+                  {isApproved && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        generateOfficialLeavePDF(
+                          req,
+                          store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai),
+                          'download'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-white border border-emerald-200 hover:bg-emerald-50 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      PDF
+                    </button>
+                  )}
 
-                      {canActAsAdminSdmArchive(req) && (
-                        <button
-                          type="button"
-                          onClick={() => handleArchiveBySdm(req)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-[#008069] hover:bg-[#075e54] rounded-lg"
-                        >
-                          <Archive className="w-3.5 h-3.5" />
-                          Arsipkan SDM
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+                  {canEditMine && onEditRevisionRequest && (
+                    <button
+                      type="button"
+                      onClick={() => onEditRevisionRequest(req)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Revisi
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
 
       {shareMessageRequest && (
         <ShareMessageModal
           request={shareMessageRequest}
           employees={store.MASTER_PEGAWAI}
-          initialTarget={
-            shareMessageRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR'
-              ? 'MUDIR UNIT'
-              : undefined
-          }
           onClose={() => setShareMessageRequest(null)}
         />
       )}
