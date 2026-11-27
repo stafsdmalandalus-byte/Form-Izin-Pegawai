@@ -50,6 +50,7 @@ import {
   CheckCircle2,
   Loader2,
   KeyRound,
+  RefreshCw,
 } from 'lucide-react';
 
 type ActiveMenu =
@@ -115,7 +116,10 @@ function loadSavedSession(users: UserAccount[]): { user: UserAccount; isAdminSdm
     };
     return {
       user: normalizedUser,
-      isAdminSdm: Boolean(parsed.isAdminSdm) || normalizedUser.role === 'ADMIN SDM',
+      isAdminSdm:
+        Boolean(parsed.isAdminSdm) ||
+        normalizedUser.role === 'ADMIN SDM' ||
+        normalizedUser.role === 'SUPER ADMIN',
     };
   } catch {
     return null;
@@ -211,14 +215,17 @@ export function App() {
     return () => clearInterval(timer);
   }, []);
 
+  const [isSyncingData, setIsSyncingData] = useState(false);
+
   // Simpan ke localStorage saja saat state berubah (jangan auto-push ke Google Spreadsheet saat baru buka halaman agar tidak menimpa editan/hapusan di Spreadsheet)
   useEffect(() => {
     saveDatabase(store, { skipCloudPush: true });
   }, [store]);
 
-  // Tarik otomatis dari Shared Server Store (/api/store) & Google Spreadsheet saat aplikasi dibuka & setiap kali pengguna kembali ke tab aplikasi (focus)
-  useEffect(() => {
-    const pullLatestData = async () => {
+  // Fungsi sinkronisasi terpusat: menarik surat & TTD terbaru dari /api/store dan Google Spreadsheet
+  const refreshLatestData = React.useCallback(async () => {
+    setIsSyncingData(true);
+    try {
       const serverMerged = await syncFromServerStore();
       if (serverMerged) {
         setStore(serverMerged);
@@ -226,18 +233,33 @@ export function App() {
       const latestLocal = serverMerged || loadDatabase();
       const gasUrl = latestLocal.status?.gasWebAppUrl;
       if (gasUrl && gasUrl.startsWith('https://script.google.com/')) {
-        syncPullFromGasSpreadsheet(gasUrl).then((res) => {
-          if (res.ok) {
-            setStore(res.store);
-          }
-        });
+        const res = await syncPullFromGasSpreadsheet(gasUrl);
+        if (res.ok) {
+          setStore(res.store);
+        }
       }
-    };
-
-    pullLatestData();
-    window.addEventListener('focus', pullLatestData);
-    return () => window.removeEventListener('focus', pullLatestData);
+    } finally {
+      setIsSyncingData(false);
+    }
   }, []);
+
+  // Tarik otomatis saat aplikasi dibuka, saat tab kembali fokus, dan berkala tiap 25 detik agar Admin SDM selalu melihat surat & TTD terupdate
+  useEffect(() => {
+    refreshLatestData();
+    const handleFocus = () => {
+      refreshLatestData();
+    };
+    window.addEventListener('focus', handleFocus);
+    const pollInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshLatestData();
+      }
+    }, 25000);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      clearInterval(pollInterval);
+    };
+  }, [refreshLatestData]);
 
   // Pencarian langsung (live autocomplete) dari Daftar Pegawai (MASTER_PEGAWAI)
   const matchingEmployees = useMemo(() => {
@@ -515,8 +537,9 @@ export function App() {
 
       saveDatabase(updatedStore);
       setStore(updatedStore);
-      const isAdmin = activeUserAccount.role === 'ADMIN SDM';
-      setCurrentUser(activeUserAccount);
+      const normRole = normalizeUserRole(activeUserAccount.role);
+      const isAdmin = normRole === 'ADMIN SDM' || normRole === 'SUPER ADMIN';
+      setCurrentUser({ ...activeUserAccount, role: normRole });
       setIsAdminSdmSession(isAdmin);
       saveUserSession(activeUserAccount, isAdmin);
       setLoginPassword('');
@@ -628,7 +651,14 @@ export function App() {
 
   // Khusus Admin SDM: Pindah ke mode pegawai lain secara langsung tanpa perlu memasukkan Tanggal Lahir
   const handleRequestSwitchAccount = (userId: string) => {
-    if (!currentUser || (currentUser.role !== 'ADMIN SDM' && !isAdminSdmSession)) return;
+    if (
+      !currentUser ||
+      (normalizeUserRole(currentUser.role) !== 'ADMIN SDM' &&
+        normalizeUserRole(currentUser.role) !== 'SUPER ADMIN' &&
+        !isAdminSdmSession)
+    ) {
+      return;
+    }
     const target = store.USERS.find((u) => u.userId === userId);
     if (!target) return;
     if (target.userId === currentUser.userId) return;
@@ -639,17 +669,23 @@ export function App() {
       u.userId === target.userId ? { ...u, terakhirLogin: ts } : u
     );
 
+    const switchedUser: UserAccount = {
+      ...target,
+      role: normalizeUserRole(target.role),
+      statusAkun: normalizeAccountStatus(target.statusAkun),
+      terakhirLogin: ts,
+    };
+
     recordActivity(
       updatedStore,
-      target,
+      switchedUser,
       'GANTI_SESI_LOGIN_ADMIN_SDM',
       'AUTH',
-      target.userId,
-      `Admin SDM beralih ke mode pegawai ${target.namaPengguna} (${target.role}) tanpa password.`
+      switchedUser.userId,
+      `Admin SDM beralih ke mode pegawai ${switchedUser.namaPengguna} (${switchedUser.role}) tanpa password.`
     );
 
     setStore(updatedStore);
-    const switchedUser = { ...target, terakhirLogin: ts };
     setCurrentUser(switchedUser);
     saveUserSession(switchedUser, true);
     setActiveMenu('dashboard');
@@ -690,56 +726,8 @@ export function App() {
     return null;
   }, [store.PERMOHONAN, deepLinkReqId]);
 
-  // Buka langsung surat & halaman tanda tangan dari tautan WhatsApp Atasan Langsung / Mudir Unit
-  const handleQuickOpenDeepLinkedApproval = () => {
-    const targetReq = deepLinkedRequestObj || store.PERMOHONAN[0] || null;
-    const nextStore = { ...store };
-    if (
-      targetReq &&
-      !nextStore.PERMOHONAN.some((r) => r.idPermohonan === targetReq.idPermohonan)
-    ) {
-      nextStore.PERMOHONAN = [targetReq, ...nextStore.PERMOHONAN];
-    }
-
-    const isWaitingMudir = targetReq?.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR';
-    const targetRole = isWaitingMudir ? 'MUDIR UNIT' : 'ATASAN LANGSUNG';
-
-    // Jika pejabat sudah mengetik/memilih namanya di kotak pencarian, gunakan profil pegawai tersebut
-    let approverAccount: UserAccount | undefined;
-    if (selectedLoginEmployee) {
-      approverAccount = nextStore.USERS.find(
-        (u) =>
-          u.idPegawai === selectedLoginEmployee.idPegawai ||
-          u.namaPengguna.toLowerCase() === selectedLoginEmployee.namaLengkap.toLowerCase()
-      );
-      if (approverAccount) {
-        approverAccount = {
-          ...approverAccount,
-          role:
-            approverAccount.role === 'PEGAWAI'
-              ? targetRole
-              : approverAccount.role,
-        };
-      }
-    }
-
-    if (!approverAccount) {
-      approverAccount =
-        nextStore.USERS.find((u) => u.role === targetRole) ||
-        nextStore.USERS.find((u) => u.role === 'ADMIN SDM') ||
-        nextStore.USERS[0];
-    }
-
-    if (approverAccount) {
-      saveDatabase(nextStore);
-      setStore(nextStore);
-      setCurrentUser(approverAccount);
-      if (targetReq) {
-        setDeepLinkReqId(targetReq.idPermohonan);
-      }
-      setActiveMenu('persetujuan');
-    }
-  };
+  // Normalize deepLink helper (if invoked in future)
+  void deepLinkedRequestObj;
 
   // ===========================================================================
   // TAMPILAN LOGIN MINIMALIS & RINGKAS (HP & LAPTOP)
@@ -1218,6 +1206,17 @@ export function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={refreshLatestData}
+              disabled={isSyncingData}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+              title="Tarik surat & tanda tangan terbaru"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingData ? 'animate-spin text-emerald-700' : ''}`} />
+              <span className="hidden sm:inline">{isSyncingData ? 'Menyinkron...' : 'Segarkan'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setEditingRequest(null);
                 setActiveMenu('permohonan_baru');
@@ -1268,6 +1267,8 @@ export function App() {
                 setEditingRequest(req);
                 setActiveMenu('permohonan_baru');
               }}
+              onRefreshData={refreshLatestData}
+              isSyncing={isSyncingData}
             />
           )}
 
@@ -1572,16 +1573,19 @@ export function App() {
         </div>
       )}
 
-      {/* MODAL PRATINJAU & CETAK FORMULIR PDF RESMI */}
-      {previewPdfRequest && (
-        <OfficialFormModal
-          request={previewPdfRequest}
-          employee={store.MASTER_PEGAWAI.find(
-            (e) => e.idPegawai === previewPdfRequest.idPegawai
-          )}
-          onClose={() => setPreviewPdfRequest(null)}
-        />
-      )}
+      {/* MODAL PRATINJAU & CETAK FORMULIR PDF RESMI (SELALU MENAMPILKAN DATA & TTD TERUPDATE) */}
+      {previewPdfRequest && (() => {
+        const latestReq =
+          store.PERMOHONAN.find((r) => r.idPermohonan === previewPdfRequest.idPermohonan) ||
+          previewPdfRequest;
+        return (
+          <OfficialFormModal
+            request={latestReq}
+            employee={store.MASTER_PEGAWAI.find((e) => e.idPegawai === latestReq.idPegawai)}
+            onClose={() => setPreviewPdfRequest(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

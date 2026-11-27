@@ -32,6 +32,24 @@ function getStatusRank(status?: string): number {
   }
 }
 
+function isValidSig(val: any): boolean {
+  return typeof val === 'string' && val.trim().startsWith('data:image/') && val.trim().length > 100;
+}
+
+function pickSig(primary: any, fallback: any): string {
+  if (isValidSig(primary)) return primary.trim();
+  if (isValidSig(fallback)) return fallback.trim();
+  return '';
+}
+
+function pickText(primary: any, fallback: any): string {
+  const p = String(primary || '').trim();
+  if (p && p !== '-') return p;
+  const f = String(fallback || '').trim();
+  if (f && f !== '-') return f;
+  return '';
+}
+
 function mergeRequestRecords(existingList: any[], incomingList: any[]): any[] {
   const map = new Map<string, any>();
   for (const r of existingList || []) {
@@ -48,28 +66,23 @@ function mergeRequestRecords(existingList: any[], incomingList: any[]): any[] {
     }
     const prevRank = getStatusRank(prev.statusPermohonan);
     const incRank = getStatusRank(inc.statusPermohonan);
-    const base = incRank >= prevRank ? { ...prev, ...inc } : { ...inc, ...prev };
-    // Pastikan tanda tangan dan field penting tidak pernah hilang
-    base.ttdPemohonUrl = inc.ttdPemohonUrl || prev.ttdPemohonUrl || '';
-    base.waktuTtdPemohon = inc.waktuTtdPemohon || prev.waktuTtdPemohon;
-    base.ttdAtasanUrl = inc.ttdAtasanUrl || prev.ttdAtasanUrl || '';
-    base.namaAtasan = inc.namaAtasan || prev.namaAtasan;
-    base.waktuTtdAtasan = inc.waktuTtdAtasan || prev.waktuTtdAtasan;
-    base.ttdMudirUrl = inc.ttdMudirUrl || prev.ttdMudirUrl || '';
-    base.namaMudir = inc.namaMudir || prev.namaMudir;
-    base.waktuTtdMudir = inc.waktuTtdMudir || prev.waktuTtdMudir;
-    base.nip = inc.nip || prev.nip || '';
-    base.idPegawaiPengganti = inc.idPegawaiPengganti || prev.idPegawaiPengganti || '-';
-    base.namaPegawaiPengganti = inc.namaPegawaiPengganti || prev.namaPegawaiPengganti || '-';
-    base.noWaPegawaiPengganti = inc.noWaPegawaiPengganti || prev.noWaPegawaiPengganti || '-';
-    base.catatanDelegasiTugas = inc.catatanDelegasiTugas || prev.catatanDelegasiTugas || '-';
-    if (
-      prev.urlPdf &&
-      String(prev.urlPdf).startsWith('https://drive.google.com/') &&
-      (!inc.urlPdf || inc.urlPdf === '-')
-    ) {
-      base.urlPdf = prev.urlPdf;
-    }
+    const primary = incRank >= prevRank ? inc : prev;
+    const secondary = incRank >= prevRank ? prev : inc;
+    const base = { ...secondary, ...primary };
+    base.ttdPemohonUrl = pickSig(primary.ttdPemohonUrl, secondary.ttdPemohonUrl);
+    base.waktuTtdPemohon = pickText(primary.waktuTtdPemohon, secondary.waktuTtdPemohon) || undefined;
+    base.ttdAtasanUrl = pickSig(primary.ttdAtasanUrl, secondary.ttdAtasanUrl);
+    base.namaAtasan = pickText(primary.namaAtasan, secondary.namaAtasan) || undefined;
+    base.waktuTtdAtasan = pickText(primary.waktuTtdAtasan, secondary.waktuTtdAtasan) || undefined;
+    base.ttdMudirUrl = pickSig(primary.ttdMudirUrl, secondary.ttdMudirUrl);
+    base.namaMudir = pickText(primary.namaMudir, secondary.namaMudir) || undefined;
+    base.waktuTtdMudir = pickText(primary.waktuTtdMudir, secondary.waktuTtdMudir) || undefined;
+    base.nip = pickText(primary.nip, secondary.nip);
+    base.idPegawaiPengganti = pickText(primary.idPegawaiPengganti, secondary.idPegawaiPengganti) || '-';
+    base.namaPegawaiPengganti = pickText(primary.namaPegawaiPengganti, secondary.namaPegawaiPengganti) || '-';
+    base.noWaPegawaiPengganti = pickText(primary.noWaPegawaiPengganti, secondary.noWaPegawaiPengganti) || '-';
+    base.catatanDelegasiTugas = pickText(primary.catatanDelegasiTugas, secondary.catatanDelegasiTugas) || '-';
+    base.urlPdf = pickText(primary.urlPdf, secondary.urlPdf) || '-';
     map.set(inc.idPermohonan, base);
   }
   return Array.from(map.values());

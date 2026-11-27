@@ -413,7 +413,10 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       rolePenyetuju: normalizeUserRole(currentUser.role),
       keputusan: 'PENGAJUAN',
       catatan: 'Pengajuan permohonan ditandatangani oleh pemohon.',
-      urlTandaTangan: `DRIVE://TANDA_TANGAN_DIGITAL/TTD_${linkedEmployee.idPegawai}_${nomor}.png`,
+      urlTandaTangan:
+        applicantSignature && applicantSignature.length <= 49000
+          ? applicantSignature
+          : '-',
       waktuPersetujuan: ts,
     };
     updatedStore.PERSETUJUAN = [approvalEntry, ...updatedStore.PERSETUJUAN];

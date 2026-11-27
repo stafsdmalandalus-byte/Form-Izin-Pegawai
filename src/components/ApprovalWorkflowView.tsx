@@ -249,8 +249,8 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       keputusan: decisionType,
       catatan: catatan.trim() || 'Disetujui oleh Atasan Langsung',
       urlTandaTangan:
-        decisionType === 'SETUJUI'
-          ? `DRIVE://TANDA_TANGAN_DIGITAL/TTD_ATASAN_${selectedRequest.nomorPermohonan}.png`
+        decisionType === 'SETUJUI' && approverSignature && approverSignature.length <= 49000
+          ? approverSignature
           : '-',
       waktuPersetujuan: ts,
     };
@@ -442,8 +442,8 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       keputusan: decisionType,
       catatan: catatan.trim() || 'Disetujui oleh Mudir Unit',
       urlTandaTangan:
-        decisionType === 'SETUJUI'
-          ? `DRIVE://TANDA_TANGAN_DIGITAL/TTD_MUDIR_${selectedRequest.nomorPermohonan}.png`
+        decisionType === 'SETUJUI' && approverSignature && approverSignature.length <= 49000
+          ? approverSignature
           : '-',
       waktuPersetujuan: ts,
     };

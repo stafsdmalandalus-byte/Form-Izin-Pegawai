@@ -129,62 +129,62 @@ export const ShareMessageModal: React.FC<ShareMessageModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
       <div className="bg-white border border-slate-200 rounded-xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
         {/* Header Modal */}
-        <div className="px-5 py-3.5 bg-[#008069] text-white flex items-center justify-between shrink-0">
+        <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <MessageSquareShare className="w-5 h-5 text-[#d9fdd3] shrink-0" />
+            <MessageSquareShare className="w-5 h-5 text-emerald-700 shrink-0" />
             <div>
-              <h3 className="text-sm font-bold">
-                Kirim WhatsApp & Surat Bertanda Tangan ({request.nomorPermohonan})
+              <h3 className="text-sm font-bold text-slate-900">
+                Kirim WhatsApp &amp; Surat ({request.nomorPermohonan})
               </h3>
-              <p className="text-xs text-white/85">
-                Surat resmi AIS-FRM-SEK.02.11 yang sudah ditandatangani tampil otomatis di bawah dan siap dikirim ke Atasan Langsung atau Mudir.
+              <p className="text-xs text-slate-500">
+                Pratinjau surat resmi AIS-FRM-SEK.02.11 beserta tanda tangan terupdate.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-white/80 hover:text-white rounded-md"
+            className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body Modal Scrollable */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
           {/* 1. Pilih Tujuan Pesan: Atasan Langsung atau Mudir Unit */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#f0f2f5] p-3.5 rounded-xl border border-[#d1d7db]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
             <div>
-              <span className="font-bold text-[#111b21] block">Pilih Tujuan Pengiriman WhatsApp:</span>
-              <span className="text-[#54656f]">
-                Status Saat Ini: <strong className="text-[#008069]">{request.statusPermohonan}</strong>
+              <span className="font-semibold text-slate-900 block">Tujuan WhatsApp</span>
+              <span className="text-slate-500">
+                Status: <strong className="text-emerald-700">{request.statusPermohonan}</strong>
               </span>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleSwitchTarget('ATASAN LANGSUNG')}
-                className={`px-3.5 py-2 rounded-lg font-bold transition-colors ${
+                className={`px-3.5 py-2 rounded-lg font-semibold transition-colors ${
                   targetRole === 'ATASAN LANGSUNG'
-                    ? 'bg-[#008069] text-white'
-                    : 'bg-white text-[#111b21] border border-[#d1d7db] hover:bg-slate-100'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                1. Ke Atasan Langsung
+                1. Atasan Langsung
               </button>
               <button
                 type="button"
                 onClick={() => handleSwitchTarget('MUDIR UNIT')}
-                className={`px-3.5 py-2 rounded-lg font-bold transition-colors ${
+                className={`px-3.5 py-2 rounded-lg font-semibold transition-colors ${
                   targetRole === 'MUDIR UNIT'
-                    ? 'bg-[#008069] text-white'
-                    : 'bg-white text-[#111b21] border border-[#d1d7db] hover:bg-slate-100'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                2. Ke Mudir / Kepala Divisi
+                2. Mudir Unit
               </button>
             </div>
           </div>

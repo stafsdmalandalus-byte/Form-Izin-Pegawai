@@ -45,7 +45,9 @@ var SHEET_SCHEMA = {
     'Jabatan', 'Unit', 'Jenis Permohonan', 'Kategori Keperluan', 'Tanggal Mulai',
     'Tanggal Selesai', 'Jumlah Hari', 'Alasan', 'Keterangan Tambahan', 'Lampiran',
     'Tanggal Pengajuan', 'Status Permohonan', 'Status Atasan', 'Status Mudir',
-    'Catatan Atasan', 'Catatan Mudir', 'Catatan SDM', 'URL PDF', 'Tanggal Disetujui', 'Tanggal Diarsipkan'
+    'Catatan Atasan', 'Catatan Mudir', 'Catatan SDM', 'URL PDF', 'Tanggal Disetujui', 'Tanggal Diarsipkan',
+    'TTD Pemohon', 'Waktu TTD Pemohon', 'TTD Atasan', 'Nama Atasan', 'Waktu TTD Atasan',
+    'TTD Mudir', 'Nama Mudir', 'Waktu TTD Mudir'
   ],
   'KETENTUAN_IZIN_CUTI': [
     'ID Kategori', 'Nama Keperluan', 'Durasi', 'Minimal Pengajuan',
@@ -230,7 +232,10 @@ function readAllSheets(ss) {
         lampiran: r[15], tanggalPengajuan: r[16], statusPermohonan: r[17],
         statusAtasan: r[18], statusMudir: r[19], catatanAtasan: r[20],
         catatanMudir: r[21], catatanSdm: r[22], urlPdf: (r[23] && String(r[23]).indexOf('https://drive.google.com/') === 0) ? r[23] : ((r[17] === 'DISETUJUI' || r[17] === 'DIARSIPKAN') ? 'https://drive.google.com/drive/folders/1ejMB8Sdcpcq2NOHFgkoxTdbuYi5dbjEE?usp=drive_link' : r[23]),
-        tanggalDisetujui: r[24], tanggalDiarsipkan: r[25]
+        tanggalDisetujui: r[24], tanggalDiarsipkan: r[25],
+        ttdPemohonUrl: r[26] || '', waktuTtdPemohon: r[27] || '',
+        ttdAtasanUrl: r[28] || '', namaAtasan: r[29] || '', waktuTtdAtasan: r[30] || '',
+        ttdMudirUrl: r[31] || '', namaMudir: r[32] || '', waktuTtdMudir: r[33] || ''
       };
     }),
     KETENTUAN_IZIN_CUTI: sheetRowsToObjects(ss.getSheetByName('KETENTUAN_IZIN_CUTI'), function(r) {
@@ -299,13 +304,27 @@ function writeAllSheets(ss, p) {
     }));
   }
   if (Array.isArray(p.PERMOHONAN)) {
+    var safeCell = function(val) {
+      var s = val ? String(val) : '';
+      return s.length <= 49000 ? s : '';
+    };
     overwriteSheetRows(ss, 'PERMOHONAN', p.PERMOHONAN.map(function(r) {
-      return [r.idPermohonan, r.nomorPermohonan, r.idPegawai, r.namaPegawai, r.bidang, r.bagian, r.jabatan, r.unit, r.jenisPermohonan, r.kategoriKeperluan, r.tanggalMulai, r.tanggalSelesai, r.jumlahHari, r.alasan, r.keteranganTambahan, r.lampiran, r.tanggalPengajuan, r.statusPermohonan, r.statusAtasan, r.statusMudir, r.catatanAtasan, r.catatanMudir, r.catatanSdm, r.urlPdf, r.tanggalDisetujui, r.tanggalDiarsipkan];
+      return [
+        r.idPermohonan, r.nomorPermohonan, r.idPegawai, r.namaPegawai, r.bidang, r.bagian,
+        r.jabatan, r.unit, r.jenisPermohonan, r.kategoriKeperluan, r.tanggalMulai, r.tanggalSelesai,
+        r.jumlahHari, r.alasan, r.keteranganTambahan, r.lampiran, r.tanggalPengajuan, r.statusPermohonan,
+        r.statusAtasan, r.statusMudir, r.catatanAtasan, r.catatanMudir, r.catatanSdm, r.urlPdf,
+        r.tanggalDisetujui, r.tanggalDiarsipkan,
+        safeCell(r.ttdPemohonUrl), r.waktuTtdPemohon || '',
+        safeCell(r.ttdAtasanUrl), r.namaAtasan || '', r.waktuTtdAtasan || '',
+        safeCell(r.ttdMudirUrl), r.namaMudir || '', r.waktuTtdMudir || ''
+      ];
     }));
   }
   if (Array.isArray(p.PERSETUJUAN)) {
     overwriteSheetRows(ss, 'PERSETUJUAN', p.PERSETUJUAN.map(function(a) {
-      return [a.idPersetujuan, a.idPermohonan, a.namaPenyetuju, a.emailPenyetuju, a.rolePenyetuju, a.keputusan, a.catatan, a.urlTandaTangan, a.waktuPersetujuan];
+      var sig = a.urlTandaTangan ? String(a.urlTandaTangan) : '-';
+      return [a.idPersetujuan, a.idPermohonan, a.namaPenyetuju, a.emailPenyetuju, a.rolePenyetuju, a.keputusan, a.catatan, sig.length <= 49000 ? sig : '-', a.waktuPersetujuan];
     }));
   }
   if (Array.isArray(p.NOTIFIKASI)) {

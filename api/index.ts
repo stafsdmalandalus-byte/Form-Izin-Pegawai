@@ -79,6 +79,24 @@ function getStatusRank(status?: string): number {
   }
 }
 
+function isValidSig(val: any): boolean {
+  return typeof val === 'string' && val.trim().startsWith('data:image/') && val.trim().length > 100;
+}
+
+function pickSig(primary: any, fallback: any): string {
+  if (isValidSig(primary)) return primary.trim();
+  if (isValidSig(fallback)) return fallback.trim();
+  return '';
+}
+
+function pickText(primary: any, fallback: any): string {
+  const p = String(primary || '').trim();
+  if (p && p !== '-') return p;
+  const f = String(fallback || '').trim();
+  if (f && f !== '-') return f;
+  return '';
+}
+
 function mergeRequestRecords(existingList: any[], incomingList: any[]): any[] {
   const map = new Map<string, any>();
   for (const r of existingList || []) {
@@ -92,11 +110,46 @@ function mergeRequestRecords(existingList: any[], incomingList: any[]): any[] {
     } else {
       const prevRank = getStatusRank(prev.statusPermohonan);
       const incRank = getStatusRank(inc.statusPermohonan);
-      const merged = incRank >= prevRank ? { ...prev, ...inc } : { ...inc, ...prev };
-      merged.ttdPemohonUrl = inc.ttdPemohonUrl || prev.ttdPemohonUrl || '';
-      merged.ttdAtasanUrl = inc.ttdAtasanUrl || prev.ttdAtasanUrl || '';
-      merged.ttdMudirUrl = inc.ttdMudirUrl || prev.ttdMudirUrl || '';
+      const primary = incRank >= prevRank ? inc : prev;
+      const secondary = incRank >= prevRank ? prev : inc;
+      const merged = { ...secondary, ...primary };
+      merged.ttdPemohonUrl = pickSig(primary.ttdPemohonUrl, secondary.ttdPemohonUrl);
+      merged.waktuTtdPemohon = pickText(primary.waktuTtdPemohon, secondary.waktuTtdPemohon) || undefined;
+      merged.ttdAtasanUrl = pickSig(primary.ttdAtasanUrl, secondary.ttdAtasanUrl);
+      merged.namaAtasan = pickText(primary.namaAtasan, secondary.namaAtasan) || undefined;
+      merged.waktuTtdAtasan = pickText(primary.waktuTtdAtasan, secondary.waktuTtdAtasan) || undefined;
+      merged.ttdMudirUrl = pickSig(primary.ttdMudirUrl, secondary.ttdMudirUrl);
+      merged.namaMudir = pickText(primary.namaMudir, secondary.namaMudir) || undefined;
+      merged.waktuTtdMudir = pickText(primary.waktuTtdMudir, secondary.waktuTtdMudir) || undefined;
+      merged.nip = pickText(primary.nip, secondary.nip);
+      merged.urlPdf = pickText(primary.urlPdf, secondary.urlPdf) || '-';
+      merged.catatanAtasan = pickText(primary.catatanAtasan, secondary.catatanAtasan) || '-';
+      merged.catatanMudir = pickText(primary.catatanMudir, secondary.catatanMudir) || '-';
+      merged.catatanSdm = pickText(primary.catatanSdm, secondary.catatanSdm) || '-';
       map.set(inc.idPermohonan, merged);
+    }
+  }
+  return Array.from(map.values());
+}
+
+function mergeByKey(existing: any[] = [], incoming: any[] = [], keyFn: (item: any) => string): any[] {
+  const map = new Map<string, any>();
+  for (const item of [...incoming, ...existing]) {
+    if (!item) continue;
+    const key = keyFn(item);
+    if (!key) continue;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, item);
+    } else if (item.urlTandaTangan || prev.urlTandaTangan) {
+      map.set(key, {
+        ...prev,
+        ...item,
+        urlTandaTangan:
+          pickSig(item.urlTandaTangan, prev.urlTandaTangan) ||
+          item.urlTandaTangan ||
+          prev.urlTandaTangan,
+      });
     }
   }
   return Array.from(map.values());
@@ -142,7 +195,22 @@ app.post('/api/store', (req: Request, res: Response) => {
       current = {
         ...current,
         ...incoming,
+        MASTER_PEGAWAI:
+          Array.isArray(incoming.MASTER_PEGAWAI) && incoming.MASTER_PEGAWAI.length > 0
+            ? incoming.MASTER_PEGAWAI
+            : current.MASTER_PEGAWAI || [],
+        USERS:
+          Array.isArray(incoming.USERS) && incoming.USERS.length > 0
+            ? incoming.USERS
+            : current.USERS || [],
         PERMOHONAN: mergedPermohonan,
+        PERSETUJUAN: mergeByKey(current.PERSETUJUAN, incoming.PERSETUJUAN, (a) => a.idPersetujuan),
+        ARSIP_DOKUMEN: mergeByKey(
+          current.ARSIP_DOKUMEN,
+          incoming.ARSIP_DOKUMEN,
+          (d) => d.idPermohonan || d.idDokumen
+        ),
+        NOTIFIKASI: mergeByKey(current.NOTIFIKASI, incoming.NOTIFIKASI, (n) => n.idNotifikasi),
       };
     }
 

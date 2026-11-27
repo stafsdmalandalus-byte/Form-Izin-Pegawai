@@ -248,8 +248,8 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
       <div className="pointer-events-none absolute inset-x-8 bottom-9 border-b border-slate-300/80" />
       <canvas
         ref={canvasRef}
-        width={640}
-        height={220}
+        width={480}
+        height={165}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}

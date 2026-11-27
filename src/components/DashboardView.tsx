@@ -18,12 +18,17 @@ import {
   Users,
   ChevronDown,
   ChevronUp,
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+  Search,
 } from 'lucide-react';
 import {
   generateOfficialLeavePDF,
   generateOfficialLeaveWord,
 } from '../utils/pdfGenerator';
 import { ShareMessageModal } from './ShareMessageModal';
+import { hasValidSignature } from './SignaturePad';
 import { downloadFullDatabaseSpreadsheet } from '../utils/fullDatabaseBuilder';
 
 interface DashboardViewProps {
@@ -33,6 +38,8 @@ interface DashboardViewProps {
   onNavigateMasterPegawai: () => void;
   onPreviewOfficialPdf: (req: LeaveRequest) => void;
   onEditRevisionRequest: (req: LeaveRequest) => void;
+  onRefreshData?: () => void;
+  isSyncing?: boolean;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -42,11 +49,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateMasterPegawai,
   onPreviewOfficialPdf,
   onEditRevisionRequest,
+  onRefreshData,
+  isSyncing = false,
 }) => {
   const actorRole = normalizeUserRole(currentUser.role);
   const isAdminSdm = actorRole === 'ADMIN SDM' || actorRole === 'SUPER ADMIN';
 
   const [showAdminTools, setShowAdminTools] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [ttdFilter, setTtdFilter] = useState<'SEMUA' | 'TTD_LENGKAP' | 'MENUNGGU_TTD' | 'REVISI_TOLAK'>('SEMUA');
   const [filterDate, setFilterDate] = useState('');
   const [filterMonth, setFilterMonth] = useState('SEMUA');
   const [filterYear, setFilterYear] = useState('SEMUA');
@@ -57,7 +68,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [dashboardScope, setDashboardScope] = useState<'MINE' | 'ALL'>(
     isAdminSdm ? 'ALL' : 'MINE'
   );
-  const [shareMessageRequest, setShareMessageRequest] = useState<LeaveRequest | null>(null);
+  const [shareMessageRequestId, setShareMessageRequestId] = useState<string | null>(null);
 
   const myOwnRequests = useMemo(
     () => (store.PERMOHONAN || []).filter((r) => isRequestOwnedByUser(r, currentUser, store)),
@@ -76,8 +87,61 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return dashboardScope === 'MINE' ? myOwnRequests : allRoleRequests;
   }, [actorRole, dashboardScope, myOwnRequests, allRoleRequests]);
 
+  const countTtdComplete = (r: LeaveRequest) =>
+    [
+      hasValidSignature(r.ttdPemohonUrl),
+      hasValidSignature(r.ttdAtasanUrl),
+      hasValidSignature(r.ttdMudirUrl),
+    ].filter(Boolean).length;
+
+  const ttdCounts = useMemo(() => {
+    let lengkap = 0;
+    let menunggu = 0;
+    let revisiTolak = 0;
+    for (const r of roleRequests) {
+      const done = countTtdComplete(r);
+      if (r.statusPermohonan.includes('DITOLAK') || r.statusPermohonan.includes('REVISI')) {
+        revisiTolak++;
+      } else if (done === 3 || r.statusPermohonan === 'DISETUJUI' || r.statusPermohonan === 'DIARSIPKAN') {
+        lengkap++;
+      } else {
+        menunggu++;
+      }
+    }
+    return { total: roleRequests.length, lengkap, menunggu, revisiTolak };
+  }, [roleRequests]);
+
   const filteredRequests = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return roleRequests.filter((r) => {
+      if (q) {
+        const hit =
+          r.namaPegawai.toLowerCase().includes(q) ||
+          r.nomorPermohonan.toLowerCase().includes(q) ||
+          r.kategoriKeperluan.toLowerCase().includes(q) ||
+          (r.bidang || '').toLowerCase().includes(q) ||
+          (r.unit || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      if (ttdFilter === 'TTD_LENGKAP') {
+        const done = countTtdComplete(r);
+        if (!(done === 3 || r.statusPermohonan === 'DISETUJUI' || r.statusPermohonan === 'DIARSIPKAN')) {
+          return false;
+        }
+      } else if (ttdFilter === 'MENUNGGU_TTD') {
+        if (
+          r.statusPermohonan === 'DISETUJUI' ||
+          r.statusPermohonan === 'DIARSIPKAN' ||
+          r.statusPermohonan.includes('DITOLAK') ||
+          r.statusPermohonan.includes('REVISI')
+        ) {
+          return false;
+        }
+      } else if (ttdFilter === 'REVISI_TOLAK') {
+        if (!r.statusPermohonan.includes('DITOLAK') && !r.statusPermohonan.includes('REVISI')) {
+          return false;
+        }
+      }
       if (filterDate && r.tanggalMulai !== filterDate) return false;
       if (filterYear !== 'SEMUA' && !r.tanggalMulai.startsWith(filterYear)) return false;
       if (filterMonth !== 'SEMUA') {
@@ -92,6 +156,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     });
   }, [
     roleRequests,
+    searchQuery,
+    ttdFilter,
     filterDate,
     filterMonth,
     filterYear,
@@ -159,6 +225,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [filteredRequests]);
 
   const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    ttdFilter !== 'SEMUA' ||
     Boolean(filterDate) ||
     filterMonth !== 'SEMUA' ||
     filterYear !== 'SEMUA' ||
@@ -168,6 +236,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     filterStatus !== 'SEMUA';
 
   const resetFilters = () => {
+    setSearchQuery('');
+    setTtdFilter('SEMUA');
     setFilterDate('');
     setFilterMonth('SEMUA');
     setFilterYear('SEMUA');
@@ -184,6 +254,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return 'text-slate-700';
   };
 
+  const activeShareRequest = shareMessageRequestId
+    ? store.PERMOHONAN.find((r) => r.idPermohonan === shareMessageRequestId) || null
+    : null;
+
   return (
     <div className="space-y-6">
       {/* Header Ringkas */}
@@ -199,6 +273,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isAdminSdm && onRefreshData && (
+            <button
+              type="button"
+              onClick={onRefreshData}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-emerald-700 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Menyinkron...' : 'Segarkan Surat'}
+            </button>
+          )}
           {isAdminSdm && (
             <>
               <button
@@ -233,7 +318,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Ringkasan Angka (1 Strip Minimalis) */}
       <div className="bg-white border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
         <div className="p-4">
-          <div className="text-xs text-slate-500">Total Pengajuan</div>
+          <div className="text-xs text-slate-500">Total Surat</div>
           <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
             {stats.totalPengajuan}
           </div>
@@ -244,7 +329,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ? 'Menunggu Atasan'
               : actorRole === 'MUDIR UNIT'
               ? 'Menunggu Mudir'
-              : 'Menunggu Proses'}
+              : 'Menunggu TTD'}
           </div>
           <div className="text-2xl font-bold text-amber-600 font-mono tabular-nums mt-1">
             {actorRole === 'ATASAN LANGSUNG'
@@ -255,7 +340,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
         <div className="p-4">
-          <div className="text-xs text-slate-500">Disetujui</div>
+          <div className="text-xs text-slate-500">Disetujui / TTD Lengkap</div>
           <div className="text-2xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
             {stats.disetujui}
           </div>
@@ -268,7 +353,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Filter & Grafik Khusus Admin SDM (Terlipat secara default agar tampilan tetap bersih) */}
+      {/* Filter & Grafik Khusus Admin SDM (Terlipat secara default) */}
       {isAdminSdm && (
         <div className="bg-white border border-slate-200 rounded-xl">
           <button
@@ -278,7 +363,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <span className="inline-flex items-center gap-2">
               <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-              Filter &amp; Rekap Grafik SDM
+              Filter Lanjutan &amp; Grafik Rekap SDM
               {hasActiveFilter && (
                 <span className="text-emerald-700 font-medium">· Filter aktif</span>
               )}
@@ -448,62 +533,143 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Daftar Riwayat Pengajuan */}
+      {/* Daftar Seluruh Surat & Update TTD */}
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="text-sm font-semibold text-slate-900">
             {actorRole === 'PEGAWAI' || dashboardScope === 'MINE'
               ? 'Riwayat Pengajuan Saya'
-              : 'Daftar Pengajuan Pegawai'}
+              : 'Semua Surat Izin & Cuti + Update TTD'}
             <span className="text-xs font-normal text-slate-500 ml-2 font-mono tabular-nums">
               ({filteredRequests.length})
             </span>
           </div>
 
-          {actorRole !== 'PEGAWAI' && (
-            <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setDashboardScope('MINE')}
-                className={`px-3 py-1 rounded-md font-medium transition-colors ${
-                  dashboardScope === 'MINE'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Saya ({myOwnRequests.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setDashboardScope('ALL')}
-                className={`px-3 py-1 rounded-md font-medium transition-colors ${
-                  dashboardScope === 'ALL'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Semua ({allRoleRequests.length})
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {actorRole !== 'PEGAWAI' && (
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDashboardScope('ALL')}
+                  className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                    dashboardScope === 'ALL'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Semua ({allRoleRequests.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDashboardScope('MINE')}
+                  className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                    dashboardScope === 'MINE'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Saya ({myOwnRequests.length})
+                </button>
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Pencarian & Tab Cepat TTD (Tampil jika ada surat) */}
+        {roleRequests.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama pegawai / nomor surat..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setTtdFilter('SEMUA')}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  ttdFilter === 'SEMUA'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Semua ({ttdCounts.total})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTtdFilter('TTD_LENGKAP')}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  ttdFilter === 'TTD_LENGKAP'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                TTD Lengkap ({ttdCounts.lengkap})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTtdFilter('MENUNGGU_TTD')}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  ttdFilter === 'MENUNGGU_TTD'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Proses TTD ({ttdCounts.menunggu})
+              </button>
+              {ttdCounts.revisiTolak > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTtdFilter('REVISI_TOLAK')}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                    ttdFilter === 'REVISI_TOLAK'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Revisi/Ditolak ({ttdCounts.revisiTolak})
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {filteredRequests.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-800">
-              Belum ada data permohonan izin atau cuti.
+              {hasActiveFilter
+                ? 'Tidak ada surat yang cocok dengan filter.'
+                : 'Belum ada data permohonan izin atau cuti.'}
             </p>
             <p className="text-xs text-slate-500">
-              Mulai ajukan permohonan baru melalui tombol di bawah ini.
+              {hasActiveFilter
+                ? 'Ubah pencarian atau reset filter untuk melihat semua surat.'
+                : 'Mulai ajukan permohonan baru melalui tombol di bawah ini.'}
             </p>
-            <button
-              type="button"
-              onClick={onNavigateNewRequest}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Ajukan Izin / Cuti
-            </button>
+            {hasActiveFilter ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                Reset Filter
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onNavigateNewRequest}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                Ajukan Izin / Cuti
+              </button>
+            )}
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
@@ -511,103 +677,187 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               const isMine = isRequestOwnedByUser(req, currentUser, store);
               const isApproved =
                 req.statusPermohonan === 'DISETUJUI' || req.statusPermohonan === 'DIARSIPKAN';
+              const hasPemohonSig = hasValidSignature(req.ttdPemohonUrl);
+              const hasAtasanSig = hasValidSignature(req.ttdAtasanUrl);
+              const hasMudirSig = hasValidSignature(req.ttdMudirUrl);
+              const emp = store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai);
 
               return (
                 <div
                   key={req.idPermohonan}
-                  className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                  className="p-4 space-y-3 hover:bg-slate-50/60 transition-colors"
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                      <span className="font-semibold text-slate-900 text-sm">
-                        {req.namaPegawai}
-                      </span>
-                      <span className="text-slate-400">·</span>
-                      <span className="font-mono text-slate-500 tabular-nums">
-                        {req.nomorPermohonan}
-                      </span>
-                      <span className="text-slate-400">·</span>
-                      <span className={`font-semibold ${getStatusTextClass(req.statusPermohonan)}`}>
-                        {req.statusPermohonan}
-                      </span>
+                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                        <span className="font-semibold text-slate-900 text-sm">
+                          {req.namaPegawai}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="font-mono text-slate-500 tabular-nums">
+                          {req.nomorPermohonan}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className={`font-semibold ${getStatusTextClass(req.statusPermohonan)}`}>
+                          {req.statusPermohonan}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-medium text-slate-800">
+                          {req.jenisPermohonan} — {req.kategoriKeperluan}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="font-mono tabular-nums">
+                          {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="text-slate-500">
+                          {req.bidang} / {req.unit}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-500 line-clamp-2">{req.alasan}</p>
                     </div>
 
-                    <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="font-medium text-slate-800">
-                        {req.jenisPermohonan} — {req.kategoriKeperluan}
-                      </span>
-                      <span className="text-slate-400">·</span>
-                      <span className="font-mono tabular-nums">
-                        {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-slate-500 line-clamp-2">{req.alasan}</p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {req.statusPermohonan !== 'DRAFT' && (
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => setShareMessageRequest(req)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                        onClick={() => onPreviewOfficialPdf(req)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
                       >
-                        <MessageSquareShare className="w-3.5 h-3.5" />
-                        Kirim WA
+                        <Eye className="w-3.5 h-3.5" />
+                        Lihat Surat
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onPreviewOfficialPdf(req)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Surat
-                    </button>
-                    {isApproved && (
-                      <>
+
+                      {(isApproved || isAdminSdm) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => generateOfficialLeavePDF(req, emp, 'download')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => generateOfficialLeaveWord(req, emp)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Word
+                          </button>
+                        </>
+                      )}
+
+                      {req.statusPermohonan !== 'DRAFT' && (
                         <button
                           type="button"
-                          onClick={() =>
-                            generateOfficialLeavePDF(
-                              req,
-                              store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai),
-                              'download'
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
+                          onClick={() => setShareMessageRequestId(req.idPermohonan)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                          PDF
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            generateOfficialLeaveWord(
-                              req,
-                              store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai)
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          Word
-                        </button>
-                      </>
-                    )}
-                    {isMine &&
-                      (req.statusPermohonan === 'DRAFT' ||
-                        req.statusPermohonan === 'PERLU REVISI ATASAN' ||
-                        req.statusPermohonan === 'PERLU REVISI MUDIR') && (
-                        <button
-                          type="button"
-                          onClick={() => onEditRevisionRequest(req)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          Revisi
+                          <MessageSquareShare className="w-3.5 h-3.5" />
+                          WA
                         </button>
                       )}
+
+                      {isMine &&
+                        (req.statusPermohonan === 'DRAFT' ||
+                          req.statusPermohonan === 'PERLU REVISI ATASAN' ||
+                          req.statusPermohonan === 'PERLU REVISI MUDIR') && (
+                          <button
+                            type="button"
+                            onClick={() => onEditRevisionRequest(req)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Revisi
+                          </button>
+                        )}
+                    </div>
+                  </div>
+
+                  {/* Strip Update Tanda Tangan Live (Pemohon · Atasan · Mudir) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 font-semibold text-slate-700">
+                          {hasPemohonSig ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          ) : (
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                          <span>TTD Pemohon</span>
+                        </div>
+                        <div className="text-slate-500 truncate mt-0.5">
+                          {hasPemohonSig
+                            ? req.waktuTtdPemohon || req.tanggalPengajuan
+                            : 'Belum TTD'}
+                        </div>
+                      </div>
+                      {hasPemohonSig && (
+                        <img
+                          src={req.ttdPemohonUrl}
+                          alt="TTD Pemohon"
+                          className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-1 shrink-0"
+                        />
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 font-semibold text-slate-700">
+                          {hasAtasanSig ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          ) : (
+                            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          )}
+                          <span className="truncate">
+                            TTD Atasan{req.namaAtasan ? ` · ${req.namaAtasan}` : ''}
+                          </span>
+                        </div>
+                        <div className="text-slate-500 truncate mt-0.5">
+                          {hasAtasanSig
+                            ? req.waktuTtdAtasan || 'Sudah TTD'
+                            : req.statusAtasan}
+                        </div>
+                      </div>
+                      {hasAtasanSig && (
+                        <img
+                          src={req.ttdAtasanUrl}
+                          alt="TTD Atasan"
+                          className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-1 shrink-0"
+                        />
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 font-semibold text-slate-700">
+                          {hasMudirSig ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          ) : (
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                          <span className="truncate">
+                            TTD Mudir{req.namaMudir ? ` · ${req.namaMudir}` : ''}
+                          </span>
+                        </div>
+                        <div className="text-slate-500 truncate mt-0.5">
+                          {hasMudirSig
+                            ? req.waktuTtdMudir || req.tanggalDisetujui || 'Sudah TTD'
+                            : req.statusMudir}
+                        </div>
+                      </div>
+                      {hasMudirSig && (
+                        <img
+                          src={req.ttdMudirUrl}
+                          alt="TTD Mudir"
+                          className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-1 shrink-0"
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -616,11 +866,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
       </div>
 
-      {shareMessageRequest && (
+      {activeShareRequest && (
         <ShareMessageModal
-          request={shareMessageRequest}
+          request={activeShareRequest}
           employees={store.MASTER_PEGAWAI}
-          onClose={() => setShareMessageRequest(null)}
+          onClose={() => setShareMessageRequestId(null)}
         />
       )}
     </div>

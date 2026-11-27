@@ -650,6 +650,105 @@ const createInitialStore = (): FullDatabaseStore => {
   };
 };
 
+export const isValidBase64Signature = (val?: string | null): boolean => {
+  if (!val || typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return trimmed.startsWith('data:image/') && trimmed.length > 100;
+};
+
+export const pickBestSignature = (
+  primary?: string | null,
+  fallback?: string | null
+): string => {
+  if (isValidBase64Signature(primary)) return primary!.trim();
+  if (isValidBase64Signature(fallback)) return fallback!.trim();
+  return '';
+};
+
+const pickMeaningfulText = (primary?: string | null, fallback?: string | null): string => {
+  const p = String(primary || '').trim();
+  if (p && p !== '-') return p;
+  const f = String(fallback || '').trim();
+  if (f && f !== '-') return f;
+  return '';
+};
+
+/**
+ * Menghidrasi tanda tangan digital (TTD Pemohon, Atasan Langsung, Mudir Unit),
+ * nama penandatangan, dan waktu TTD pada setiap surat di PERMOHONAN dari sheet PERSETUJUAN.
+ * Ini memastikan bahwa meskipun Google Spreadsheet lama hanya menyimpan TTD di sheet PERSETUJUAN,
+ * Admin SDM tetap melihat seluruh surat beserta TTD terupdate secara real-time.
+ */
+export const hydrateRequestsWithApprovals = (
+  requests: LeaveRequest[],
+  approvals: ApprovalRecord[]
+): LeaveRequest[] => {
+  if (!Array.isArray(requests) || requests.length === 0) return [];
+  if (!Array.isArray(approvals) || approvals.length === 0) return requests;
+
+  const byReqId = new Map<string, ApprovalRecord[]>();
+  for (const apr of approvals) {
+    if (!apr || !apr.idPermohonan) continue;
+    const list = byReqId.get(apr.idPermohonan) || [];
+    list.push(apr);
+    byReqId.set(apr.idPermohonan, list);
+  }
+
+  return requests.map((req) => {
+    const related = byReqId.get(req.idPermohonan);
+    if (!related || related.length === 0) return req;
+
+    let ttdPemohonUrl = isValidBase64Signature(req.ttdPemohonUrl) ? req.ttdPemohonUrl : '';
+    let waktuTtdPemohon = req.waktuTtdPemohon;
+    let ttdAtasanUrl = isValidBase64Signature(req.ttdAtasanUrl) ? req.ttdAtasanUrl : '';
+    let namaAtasan = req.namaAtasan;
+    let waktuTtdAtasan = req.waktuTtdAtasan;
+    let ttdMudirUrl = isValidBase64Signature(req.ttdMudirUrl) ? req.ttdMudirUrl : '';
+    let namaMudir = req.namaMudir;
+    let waktuTtdMudir = req.waktuTtdMudir;
+
+    for (const apr of related) {
+      const keputusan = String(apr.keputusan || '').toUpperCase().trim();
+      const rolePenyetuju = String(apr.rolePenyetuju || '').toUpperCase().trim();
+      const sig = isValidBase64Signature(apr.urlTandaTangan) ? apr.urlTandaTangan.trim() : '';
+
+      if (keputusan === 'PENGAJUAN' || rolePenyetuju === 'PEMOHON') {
+        if (!ttdPemohonUrl && sig) ttdPemohonUrl = sig;
+        if (!waktuTtdPemohon && apr.waktuPersetujuan) waktuTtdPemohon = apr.waktuPersetujuan;
+      } else if (
+        rolePenyetuju === 'ATASAN LANGSUNG' ||
+        rolePenyetuju.includes('ATASAN') ||
+        rolePenyetuju.includes('KABID') ||
+        rolePenyetuju.includes('KEPALA BIDANG')
+      ) {
+        if (keputusan === 'SETUJUI' && !ttdAtasanUrl && sig) ttdAtasanUrl = sig;
+        if (!namaAtasan && apr.namaPenyetuju && apr.namaPenyetuju !== '-') {
+          namaAtasan = apr.namaPenyetuju;
+        }
+        if (!waktuTtdAtasan && apr.waktuPersetujuan) waktuTtdAtasan = apr.waktuPersetujuan;
+      } else if (rolePenyetuju === 'MUDIR UNIT' || rolePenyetuju.includes('MUDIR')) {
+        if (keputusan === 'SETUJUI' && !ttdMudirUrl && sig) ttdMudirUrl = sig;
+        if (!namaMudir && apr.namaPenyetuju && apr.namaPenyetuju !== '-') {
+          namaMudir = apr.namaPenyetuju;
+        }
+        if (!waktuTtdMudir && apr.waktuPersetujuan) waktuTtdMudir = apr.waktuPersetujuan;
+      }
+    }
+
+    return {
+      ...req,
+      ttdPemohonUrl: ttdPemohonUrl || req.ttdPemohonUrl,
+      waktuTtdPemohon,
+      ttdAtasanUrl: ttdAtasanUrl || req.ttdAtasanUrl,
+      namaAtasan,
+      waktuTtdAtasan,
+      ttdMudirUrl: ttdMudirUrl || req.ttdMudirUrl,
+      namaMudir,
+      waktuTtdMudir,
+    };
+  });
+};
+
 export const loadDatabase = (): FullDatabaseStore => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -671,7 +770,7 @@ export const loadDatabase = (): FullDatabaseStore => {
     if (!parsed.LOG_AKTIVITAS) parsed.LOG_AKTIVITAS = [];
     if (!parsed.PENGATURAN) parsed.PENGATURAN = [...INITIAL_SETTINGS];
 
-    // Bersihkan jika ada duplikat userId (mis. USR-003 ganda dari sesi lama) tanpa menimpa password atau mengembalikan data yang dihapus
+    parsed.PERMOHONAN = hydrateRequestsWithApprovals(parsed.PERMOHONAN, parsed.PERSETUJUAN);
     deduplicateStoreRecords(parsed);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
     return parsed;
@@ -721,39 +820,54 @@ export const mergeLeaveRequests = (
     }
     const locRank = getLeaveStatusRank(loc.statusPermohonan);
     const remRank = getLeaveStatusRank(rem.statusPermohonan);
-    const merged: LeaveRequest =
-      remRank >= locRank ? { ...loc, ...rem } : { ...rem, ...loc };
+    const preferRemote = remRank >= locRank;
+    const primary = preferRemote ? rem : loc;
+    const secondary = preferRemote ? loc : rem;
+    const merged: LeaveRequest = { ...secondary, ...primary };
 
-    // Pertahankan tanda tangan digital & atribut tambahan yang tidak tersimpan di kolom standar Spreadsheet
-    merged.ttdPemohonUrl = rem.ttdPemohonUrl || loc.ttdPemohonUrl || '';
-    merged.waktuTtdPemohon = rem.waktuTtdPemohon || loc.waktuTtdPemohon;
-    merged.ttdAtasanUrl = rem.ttdAtasanUrl || loc.ttdAtasanUrl || '';
-    merged.namaAtasan = rem.namaAtasan || loc.namaAtasan;
-    merged.waktuTtdAtasan = rem.waktuTtdAtasan || loc.waktuTtdAtasan;
-    merged.ttdMudirUrl = rem.ttdMudirUrl || loc.ttdMudirUrl || '';
-    merged.namaMudir = rem.namaMudir || loc.namaMudir;
-    merged.waktuTtdMudir = rem.waktuTtdMudir || loc.waktuTtdMudir;
-    merged.nip = rem.nip || loc.nip || '';
+    // Pertahankan tanda tangan digital base64 yang valid (jangan pernah ditimpa string kosong atau "-")
+    merged.ttdPemohonUrl = pickBestSignature(primary.ttdPemohonUrl, secondary.ttdPemohonUrl);
+    merged.waktuTtdPemohon =
+      pickMeaningfulText(primary.waktuTtdPemohon, secondary.waktuTtdPemohon) || undefined;
+    merged.ttdAtasanUrl = pickBestSignature(primary.ttdAtasanUrl, secondary.ttdAtasanUrl);
+    merged.namaAtasan =
+      pickMeaningfulText(primary.namaAtasan, secondary.namaAtasan) || undefined;
+    merged.waktuTtdAtasan =
+      pickMeaningfulText(primary.waktuTtdAtasan, secondary.waktuTtdAtasan) || undefined;
+    merged.ttdMudirUrl = pickBestSignature(primary.ttdMudirUrl, secondary.ttdMudirUrl);
+    merged.namaMudir =
+      pickMeaningfulText(primary.namaMudir, secondary.namaMudir) || undefined;
+    merged.waktuTtdMudir =
+      pickMeaningfulText(primary.waktuTtdMudir, secondary.waktuTtdMudir) || undefined;
+
+    merged.nip = pickMeaningfulText(primary.nip, secondary.nip);
+    merged.catatanAtasan =
+      pickMeaningfulText(primary.catatanAtasan, secondary.catatanAtasan) || '-';
+    merged.catatanMudir =
+      pickMeaningfulText(primary.catatanMudir, secondary.catatanMudir) || '-';
+    merged.catatanSdm =
+      pickMeaningfulText(primary.catatanSdm, secondary.catatanSdm) || '-';
+    merged.urlPdf = pickMeaningfulText(primary.urlPdf, secondary.urlPdf) || '-';
+    merged.tanggalDisetujui =
+      pickMeaningfulText(primary.tanggalDisetujui, secondary.tanggalDisetujui) || '-';
+    merged.tanggalDiarsipkan =
+      pickMeaningfulText(primary.tanggalDiarsipkan, secondary.tanggalDiarsipkan) || '-';
     merged.idPegawaiPengganti =
-      (rem.idPegawaiPengganti && rem.idPegawaiPengganti !== '-'
-        ? rem.idPegawaiPengganti
-        : loc.idPegawaiPengganti) || '-';
+      pickMeaningfulText(primary.idPegawaiPengganti, secondary.idPegawaiPengganti) || '-';
     merged.namaPegawaiPengganti =
-      (rem.namaPegawaiPengganti && rem.namaPegawaiPengganti !== '-'
-        ? rem.namaPegawaiPengganti
-        : loc.namaPegawaiPengganti) || '-';
+      pickMeaningfulText(primary.namaPegawaiPengganti, secondary.namaPegawaiPengganti) || '-';
     merged.noWaPegawaiPengganti =
-      (rem.noWaPegawaiPengganti && rem.noWaPegawaiPengganti !== '-'
-        ? rem.noWaPegawaiPengganti
-        : loc.noWaPegawaiPengganti) || '-';
+      pickMeaningfulText(primary.noWaPegawaiPengganti, secondary.noWaPegawaiPengganti) || '-';
     merged.catatanDelegasiTugas =
-      (rem.catatanDelegasiTugas && rem.catatanDelegasiTugas !== '-'
-        ? rem.catatanDelegasiTugas
-        : loc.catatanDelegasiTugas) || '-';
+      pickMeaningfulText(primary.catatanDelegasiTugas, secondary.catatanDelegasiTugas) || '-';
 
     map.set(rem.idPermohonan, merged);
   }
-  return Array.from(map.values());
+  return Array.from(map.values()).sort((a, b) =>
+    String(b.tanggalPengajuan || b.idPermohonan || '').localeCompare(
+      String(a.tanggalPengajuan || a.idPermohonan || '')
+    )
+  );
 };
 
 export const saveDatabase = (
@@ -783,8 +897,8 @@ export const saveDatabase = (
 
 /**
  * Menarik & menggabungkan data terbaru dari Shared Server Store (/api/store)
- * agar ketika Atasan Langsung atau Mudir membuka link persetujuan dari HP/browser berbeda,
- * surat yang diajukan langsung tersedia tanpa menunggu sinkronisasi Spreadsheet.
+ * agar ketika Atasan Langsung, Mudir, atau Admin SDM membuka aplikasi dari HP/browser berbeda,
+ * seluruh surat dan tanda tangan terupdate langsung tersedia.
  */
 export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> => {
   try {
@@ -795,7 +909,6 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
     const local = loadDatabase();
 
     if (!remote || typeof remote !== 'object') {
-      // Jika server belum memiliki data tapi lokal punya permohonan, unggah ke server
       if (local.PERMOHONAN.length > 0) {
         fetch('/api/store', {
           method: 'POST',
@@ -806,17 +919,29 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
       return local;
     }
 
-    const mergedPermohonan = mergeLeaveRequests(
-      local.PERMOHONAN || [],
-      remote.PERMOHONAN || []
-    );
-
     const seenPersetujuan = new Map<string, ApprovalRecord>();
     for (const a of [...(remote.PERSETUJUAN || []), ...(local.PERSETUJUAN || [])]) {
-      if (a && a.idPersetujuan && !seenPersetujuan.has(a.idPersetujuan)) {
+      if (!a || !a.idPersetujuan) continue;
+      const existing = seenPersetujuan.get(a.idPersetujuan);
+      if (!existing) {
         seenPersetujuan.set(a.idPersetujuan, a);
+      } else {
+        seenPersetujuan.set(a.idPersetujuan, {
+          ...existing,
+          ...a,
+          urlTandaTangan:
+            pickBestSignature(a.urlTandaTangan, existing.urlTandaTangan) ||
+            a.urlTandaTangan ||
+            existing.urlTandaTangan,
+        });
       }
     }
+    const mergedPersetujuan = Array.from(seenPersetujuan.values());
+
+    const mergedPermohonan = hydrateRequestsWithApprovals(
+      mergeLeaveRequests(local.PERMOHONAN || [], remote.PERMOHONAN || []),
+      mergedPersetujuan
+    );
 
     const seenArsip = new Map<string, DocumentArchive>();
     for (const d of [...(remote.ARSIP_DOKUMEN || []), ...(local.ARSIP_DOKUMEN || [])]) {
@@ -850,7 +975,7 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
           ? remote.USERS
           : local.USERS,
       PERMOHONAN: mergedPermohonan,
-      PERSETUJUAN: Array.from(seenPersetujuan.values()),
+      PERSETUJUAN: mergedPersetujuan,
       ARSIP_DOKUMEN: Array.from(seenArsip.values()),
       NOTIFIKASI: Array.from(seenNotif.values()),
     };
@@ -1093,10 +1218,55 @@ export const syncPullFromGasSpreadsheet = async (
         } as Employee;
       });
 
-    const mergedPermohonanFromSheet =
+    const seenPersetujuanFromSheet = new Map<string, ApprovalRecord>();
+    for (const a of [
+      ...(Array.isArray(data.PERSETUJUAN) ? data.PERSETUJUAN : []),
+      ...(current.PERSETUJUAN || []),
+    ]) {
+      if (!a || !a.idPersetujuan) continue;
+      const prev = seenPersetujuanFromSheet.get(a.idPersetujuan);
+      if (!prev) {
+        seenPersetujuanFromSheet.set(a.idPersetujuan, a);
+      } else {
+        seenPersetujuanFromSheet.set(a.idPersetujuan, {
+          ...prev,
+          ...a,
+          urlTandaTangan:
+            pickBestSignature(a.urlTandaTangan, prev.urlTandaTangan) ||
+            a.urlTandaTangan ||
+            prev.urlTandaTangan,
+        });
+      }
+    }
+    const mergedPersetujuanFromSheet = Array.from(seenPersetujuanFromSheet.values());
+
+    const mergedPermohonanFromSheet = hydrateRequestsWithApprovals(
       Array.isArray(data.PERMOHONAN) && data.PERMOHONAN.length > 0
         ? mergeLeaveRequests(current.PERMOHONAN || [], data.PERMOHONAN)
-        : current.PERMOHONAN || [];
+        : current.PERMOHONAN || [],
+      mergedPersetujuanFromSheet
+    );
+
+    const seenArsipFromSheet = new Map<string, DocumentArchive>();
+    for (const d of [
+      ...(Array.isArray(data.ARSIP_DOKUMEN) ? data.ARSIP_DOKUMEN : []),
+      ...(current.ARSIP_DOKUMEN || []),
+    ]) {
+      const k = d?.idPermohonan || d?.idDokumen;
+      if (k && !seenArsipFromSheet.has(k)) {
+        seenArsipFromSheet.set(k, d);
+      }
+    }
+
+    const seenNotifFromSheet = new Map<string, AppNotification>();
+    for (const n of [
+      ...(Array.isArray(data.NOTIFIKASI) ? data.NOTIFIKASI : []),
+      ...(current.NOTIFIKASI || []),
+    ]) {
+      if (n && n.idNotifikasi && !seenNotifFromSheet.has(n.idNotifikasi)) {
+        seenNotifFromSheet.set(n.idNotifikasi, n);
+      }
+    }
 
     const nextStore: FullDatabaseStore = {
       ...current,
@@ -1115,18 +1285,9 @@ export const syncPullFromGasSpreadsheet = async (
       KETENTUAN_IZIN_CUTI: Array.isArray(data.KETENTUAN_IZIN_CUTI)
         ? data.KETENTUAN_IZIN_CUTI
         : current.KETENTUAN_IZIN_CUTI,
-      PERSETUJUAN:
-        Array.isArray(data.PERSETUJUAN) && data.PERSETUJUAN.length > 0
-          ? data.PERSETUJUAN
-          : current.PERSETUJUAN,
-      NOTIFIKASI:
-        Array.isArray(data.NOTIFIKASI) && data.NOTIFIKASI.length > 0
-          ? data.NOTIFIKASI
-          : current.NOTIFIKASI,
-      ARSIP_DOKUMEN:
-        Array.isArray(data.ARSIP_DOKUMEN) && data.ARSIP_DOKUMEN.length > 0
-          ? data.ARSIP_DOKUMEN
-          : current.ARSIP_DOKUMEN,
+      PERSETUJUAN: mergedPersetujuanFromSheet,
+      NOTIFIKASI: Array.from(seenNotifFromSheet.values()),
+      ARSIP_DOKUMEN: Array.from(seenArsipFromSheet.values()),
       LOG_AKTIVITAS:
         Array.isArray(data.LOG_AKTIVITAS) && data.LOG_AKTIVITAS.length > 0
           ? data.LOG_AKTIVITAS

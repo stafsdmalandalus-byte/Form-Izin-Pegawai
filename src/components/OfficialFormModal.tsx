@@ -1,6 +1,6 @@
 import React from 'react';
 import { Employee, LeaveRequest } from '../types';
-import { Download, Printer, X, FileCheck2, FileText } from 'lucide-react';
+import { Download, Printer, X, FileCheck2, FileText, CheckCircle2, Clock } from 'lucide-react';
 import {
   AL_ANDALUS_LOGO_PATH,
   formatDayAndDateParts,
@@ -8,6 +8,7 @@ import {
   generateOfficialLeavePDF,
   generateOfficialLeaveWord,
 } from '../utils/pdfGenerator';
+import { hasValidSignature } from './SignaturePad';
 
 interface OfficialFormModalProps {
   request: LeaveRequest;
@@ -17,7 +18,6 @@ interface OfficialFormModalProps {
 
 /**
  * Komponen Kertas Surat Resmi AIS-FRM-SEK.02.11 (100% identik dengan dokumen asli)
- * Dapat digunakan di Modal Pratinjau Cetak maupun di dalam Modal Kirim WhatsApp.
  */
 export const OfficialLetterPaper: React.FC<{
   request: LeaveRequest;
@@ -33,6 +33,10 @@ export const OfficialLetterPaper: React.FC<{
   ]
     .filter(Boolean)
     .join(' — ');
+
+  const hasPemohonSig = hasValidSignature(request.ttdPemohonUrl);
+  const hasAtasanSig = hasValidSignature(request.ttdAtasanUrl);
+  const hasMudirSig = hasValidSignature(request.ttdMudirUrl);
 
   return (
     <div
@@ -102,7 +106,6 @@ export const OfficialLetterPaper: React.FC<{
 
       {/* 2. KOTAK UTAMA ISI FORMULIR PERMOHONAN IJIN - CUTI */}
       <div className="border-[1.5px] border-black mt-5 p-4 sm:p-6 space-y-3.5">
-        {/* Baris Nama */}
         <div className="flex items-baseline gap-2">
           <span className={`${compact ? 'w-32' : 'w-44'} shrink-0`}>Nama</span>
           <span>:</span>
@@ -111,7 +114,6 @@ export const OfficialLetterPaper: React.FC<{
           </div>
         </div>
 
-        {/* Baris Bidang/Bagian */}
         <div className="flex items-baseline gap-2">
           <span className={`${compact ? 'w-32' : 'w-44'} shrink-0`}>Bidang/Bagian</span>
           <span>:</span>
@@ -120,7 +122,6 @@ export const OfficialLetterPaper: React.FC<{
           </div>
         </div>
 
-        {/* Baris Hari/Tanggal Cuti/Ijin */}
         <div className="flex items-baseline gap-2">
           <span className={`${compact ? 'w-32' : 'w-44'} shrink-0`}>Hari/Tanggal Cuti/Ijin</span>
           <span>:</span>
@@ -159,7 +160,6 @@ export const OfficialLetterPaper: React.FC<{
           </div>
         </div>
 
-        {/* Baris Alasan Cuti/Ijin (3 baris titik-titik sesuai dokumen asli) */}
         <div className="flex items-start gap-2">
           <span className={`${compact ? 'w-32' : 'w-44'} shrink-0 pt-0.5`}>Alasan Cuti/Ijin</span>
           <span className="pt-0.5">:</span>
@@ -180,11 +180,10 @@ export const OfficialLetterPaper: React.FC<{
 
         {/* 3 Kolom Tanda Tangan: Pemohon, Mengetahui, Menyetujui */}
         <div className="grid grid-cols-3 gap-2 pt-6 pb-2 text-center">
-          {/* Kolom 1: Pemohon */}
           <div className="flex flex-col items-center justify-between">
             <div>Pemohon,</div>
             <div className="h-20 flex items-center justify-center my-1">
-              {request.ttdPemohonUrl ? (
+              {hasPemohonSig ? (
                 <img
                   src={request.ttdPemohonUrl}
                   alt="Tanda Tangan Pemohon"
@@ -197,15 +196,18 @@ export const OfficialLetterPaper: React.FC<{
               )}
             </div>
             <div>
-              ( <span className="border-b border-dotted border-black px-2 font-semibold">{request.namaPegawai || '...........................'}</span> )
+              ({' '}
+              <span className="border-b border-dotted border-black px-2 font-semibold">
+                {request.namaPegawai || '...........................'}
+              </span>{' '}
+              )
             </div>
           </div>
 
-          {/* Kolom 2: Mengetahui (Atasan Langsung) */}
           <div className="flex flex-col items-center justify-between">
             <div>Mengetahui,</div>
             <div className="h-20 flex items-center justify-center my-1">
-              {request.ttdAtasanUrl ? (
+              {hasAtasanSig ? (
                 <img
                   src={request.ttdAtasanUrl}
                   alt="Tanda Tangan Atasan Langsung"
@@ -220,7 +222,7 @@ export const OfficialLetterPaper: React.FC<{
             <div>
               ({' '}
               <span className="border-b border-dotted border-black px-2 font-semibold">
-                {request.statusAtasan === 'DISETUJUI' || request.ttdAtasanUrl
+                {request.statusAtasan === 'DISETUJUI' || hasAtasanSig
                   ? request.namaAtasan || '...........................'
                   : '...........................'}
               </span>{' '}
@@ -228,11 +230,10 @@ export const OfficialLetterPaper: React.FC<{
             </div>
           </div>
 
-          {/* Kolom 3: Menyetujui (Mudir / Kepala Divisi) */}
           <div className="flex flex-col items-center justify-between">
             <div>Menyetujui,</div>
             <div className="h-20 flex items-center justify-center my-1">
-              {request.ttdMudirUrl ? (
+              {hasMudirSig ? (
                 <img
                   src={request.ttdMudirUrl}
                   alt="Tanda Tangan Mudir Unit"
@@ -247,7 +248,7 @@ export const OfficialLetterPaper: React.FC<{
             <div>
               ({' '}
               <span className="border-b border-dotted border-black px-2 font-semibold">
-                {request.statusMudir === 'DISETUJUI' || request.ttdMudirUrl
+                {request.statusMudir === 'DISETUJUI' || hasMudirSig
                   ? request.namaMudir || '...........................'
                   : '...........................'}
               </span>{' '}
@@ -256,7 +257,6 @@ export const OfficialLetterPaper: React.FC<{
           </div>
         </div>
 
-        {/* Catatan Bawah di Dalam Kotak */}
         <div className="pt-2 text-xs sm:text-sm">
           Note : <strong>Formulir permohonan cuti harus diisi dengan lengkap</strong>
         </div>
@@ -271,6 +271,9 @@ export const OfficialFormModal: React.FC<OfficialFormModalProps> = ({
   onClose,
 }) => {
   const fileName = formatOfficialPdfFilename(request);
+  const hasPemohonSig = hasValidSignature(request.ttdPemohonUrl);
+  const hasAtasanSig = hasValidSignature(request.ttdAtasanUrl);
+  const hasMudirSig = hasValidSignature(request.ttdMudirUrl);
 
   const handleDownloadPdf = () => {
     generateOfficialLeavePDF(request, employee, 'download');
@@ -293,19 +296,17 @@ export const OfficialFormModal: React.FC<OfficialFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
       <div className="bg-white border border-slate-200 rounded-xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
-        {/* Top Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-[#008069] text-white border-b border-[#006b57]">
-          <div className="flex items-center gap-3 min-w-0">
-            <FileCheck2 className="w-5 h-5 text-[#d9fdd3] shrink-0" />
+        {/* Top Action Bar Minimalis */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-white border-b border-slate-200">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FileCheck2 className="w-5 h-5 text-emerald-700 shrink-0" />
             <div className="truncate">
-              <h3 className="text-sm font-bold truncate">
-                Surat Resmi AIS-FRM-SEK.02.11 — {fileName}
+              <h3 className="text-sm font-bold text-slate-900 truncate">
+                {request.nomorPermohonan} — {request.namaPegawai}
               </h3>
-              <p className="text-xs text-white/85">
-                100% Sesuai Format Resmi Pesantren Islam Internasional Al-Andalus · Kertas A4
-              </p>
+              <p className="text-xs text-slate-500 truncate">{fileName}</p>
             </div>
           </div>
 
@@ -313,35 +314,89 @@ export const OfficialFormModal: React.FC<OfficialFormModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-[#25D366] hover:bg-[#1da851] text-white rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-colors whitespace-nowrap"
             >
-              <Download className="w-4 h-4" />
-              Unduh PDF (A4)
+              <Download className="w-3.5 h-3.5" />
+              Unduh PDF
             </button>
             <button
               type="button"
               onClick={handleDownloadWord}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg transition-colors whitespace-nowrap"
             >
-              <FileText className="w-4 h-4" />
-              Unduh Word (.doc A4)
+              <FileText className="w-3.5 h-3.5" />
+              Word
             </button>
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg transition-colors whitespace-nowrap"
             >
-              <Printer className="w-4 h-4" />
-              Cetak A4
+              <Printer className="w-3.5 h-3.5" />
+              Cetak
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-white/80 hover:text-white rounded-md transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
               aria-label="Tutup pratinjau"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
+          </div>
+        </div>
+
+        {/* Strip Status Update Tanda Tangan */}
+        <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            {hasPemohonSig ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            ) : (
+              <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+            )}
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-800 truncate">
+                Pemohon: {hasPemohonSig ? 'Sudah TTD' : 'Belum TTD'}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {request.namaPegawai}
+                {request.waktuTtdPemohon ? ` · ${request.waktuTtdPemohon}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {hasAtasanSig ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            ) : (
+              <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+            )}
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-800 truncate">
+                Atasan: {hasAtasanSig ? 'Sudah TTD' : request.statusAtasan}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {request.namaAtasan || 'Menunggu Atasan Langsung'}
+                {request.waktuTtdAtasan ? ` · ${request.waktuTtdAtasan}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {hasMudirSig ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            ) : (
+              <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+            )}
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-800 truncate">
+                Mudir: {hasMudirSig ? 'Sudah TTD' : request.statusMudir}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {request.namaMudir || 'Menunggu Mudir Unit'}
+                {request.waktuTtdMudir ? ` · ${request.waktuTtdMudir}` : ''}
+              </div>
+            </div>
           </div>
         </div>
 

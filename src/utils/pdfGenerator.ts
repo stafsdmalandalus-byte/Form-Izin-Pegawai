@@ -384,15 +384,17 @@ export const generateOfficialLeaveWord = async (
     .filter(Boolean)
     .join(' - ');
 
-  const pemohonSigHtml = request.ttdPemohonUrl
+  const isValidImg = (u?: string) => Boolean(u && u.trim().startsWith('data:image/') && u.trim().length > 100);
+
+  const pemohonSigHtml = isValidImg(request.ttdPemohonUrl)
     ? `<img src="${request.ttdPemohonUrl}" width="120" height="58" style="display:block;margin:4px auto;" />`
     : `<div style="height:62px;"></div>`;
 
-  const atasanSigHtml = request.ttdAtasanUrl
+  const atasanSigHtml = isValidImg(request.ttdAtasanUrl)
     ? `<img src="${request.ttdAtasanUrl}" width="120" height="58" style="display:block;margin:4px auto;" />`
     : `<div style="height:62px;"></div>`;
 
-  const mudirSigHtml = request.ttdMudirUrl
+  const mudirSigHtml = isValidImg(request.ttdMudirUrl)
     ? `<img src="${request.ttdMudirUrl}" width="120" height="58" style="display:block;margin:4px auto;" />`
     : `<div style="height:62px;"></div>`;
 
