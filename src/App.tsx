@@ -10,6 +10,8 @@ import {
   hashPassword,
   loadDatabase,
   mergeLeaveRequests,
+  normalizeAccountStatus,
+  normalizeUserRole,
   recordActivity,
   saveDatabase,
   syncFromServerStore,
@@ -101,14 +103,19 @@ function loadSavedSession(users: UserAccount[]): { user: UserAccount; isAdminSdm
     if (!parsed || (!parsed.userId && !parsed.idPegawai)) return null;
     const found = users.find(
       (u) =>
-        u.statusAkun === 'Aktif' &&
+        normalizeAccountStatus(u.statusAkun) === 'Aktif' &&
         ((parsed.userId && u.userId === parsed.userId) ||
           (parsed.idPegawai && u.idPegawai === parsed.idPegawai))
     );
     if (!found) return null;
+    const normalizedUser: UserAccount = {
+      ...found,
+      role: normalizeUserRole(found.role),
+      statusAkun: normalizeAccountStatus(found.statusAkun),
+    };
     return {
-      user: found,
-      isAdminSdm: Boolean(parsed.isAdminSdm) || found.role === 'ADMIN SDM',
+      user: normalizedUser,
+      isAdminSdm: Boolean(parsed.isAdminSdm) || normalizedUser.role === 'ADMIN SDM',
     };
   } catch {
     return null;
@@ -470,6 +477,8 @@ export function App() {
           ...matchedUser,
           idPegawai: targetEmployee.idPegawai,
           namaPengguna: targetEmployee.namaLengkap,
+          role: normalizeUserRole(matchedUser.role || targetEmployee.jabatan),
+          statusAkun: normalizeAccountStatus(matchedUser.statusAkun),
           terakhirLogin: ts,
         };
         updatedStore.USERS = updatedStore.USERS.map((u) =>
@@ -483,7 +492,7 @@ export function App() {
           email: targetEmployee.email || `${targetEmployee.nip}@alandalus.sch.id`,
           passwordPlain: paddedInput,
           passwordHash: paddedInputHash,
-          role: 'PEGAWAI',
+          role: normalizeUserRole(targetEmployee.jabatan),
           unit: targetEmployee.unit,
           idAtasan: targetEmployee.idAtasanLangsung || '-',
           idMudir: targetEmployee.idMudirUnit || '-',

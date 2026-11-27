@@ -13,6 +13,8 @@ import {
   getTimestamp,
   getVisibleLeaveRequests,
   isRequestOwnedByUser,
+  normalizeAccountStatus,
+  normalizeUserRole,
   recordActivity,
   saveDatabase,
   uploadPdfToGasDriveFolder,
@@ -105,14 +107,17 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     stickyFocusReqId || initialFocusRequestId
   );
 
+  const normalizedActorRole = normalizeUserRole(currentUser.role);
+  const isActorActive = normalizeAccountStatus(currentUser.statusAkun) === 'Aktif';
+
   const canActAsSupervisor = (req: LeaveRequest): boolean => {
     if (req.statusPermohonan !== 'MENUNGGU PERSETUJUAN ATASAN') return false;
-    if (currentUser.statusAkun !== 'Aktif') return false;
+    if (!isActorActive) return false;
     if (
-      currentUser.role === 'ATASAN LANGSUNG' ||
-      currentUser.role === 'MUDIR UNIT' ||
-      currentUser.role === 'ADMIN SDM' ||
-      currentUser.role === 'SUPER ADMIN'
+      normalizedActorRole === 'ATASAN LANGSUNG' ||
+      normalizedActorRole === 'MUDIR UNIT' ||
+      normalizedActorRole === 'ADMIN SDM' ||
+      normalizedActorRole === 'SUPER ADMIN'
     ) {
       return true;
     }
@@ -122,11 +127,11 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
   const canActAsMudir = (req: LeaveRequest): boolean => {
     if (req.statusPermohonan !== 'MENUNGGU PERSETUJUAN MUDIR') return false;
-    if (currentUser.statusAkun !== 'Aktif') return false;
+    if (!isActorActive) return false;
     if (
-      currentUser.role === 'MUDIR UNIT' ||
-      currentUser.role === 'ADMIN SDM' ||
-      currentUser.role === 'SUPER ADMIN'
+      normalizedActorRole === 'MUDIR UNIT' ||
+      normalizedActorRole === 'ADMIN SDM' ||
+      normalizedActorRole === 'SUPER ADMIN'
     ) {
       return true;
     }
@@ -135,7 +140,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
   const canActAsAdminSdmArchive = (req: LeaveRequest): boolean => {
     if (req.statusPermohonan !== 'DISETUJUI') return false;
-    return currentUser.role === 'ADMIN SDM' || currentUser.role === 'SUPER ADMIN';
+    return normalizedActorRole === 'ADMIN SDM' || normalizedActorRole === 'SUPER ADMIN';
   };
 
   const handleOpenDecisionPanel = (

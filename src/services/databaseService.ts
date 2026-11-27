@@ -56,6 +56,68 @@ const nowStr = (): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
 
+// Normalisasi berbagai penamaan jabatan/role dari Google Spreadsheet / Excel (mis. "KEPALA BIDANG", "KABID", "KABAG", "MUDIR", "STAF SDM") ke 5 role standar sistem
+export const normalizeUserRole = (rawRole?: string): UserRole => {
+  const clean = String(rawRole || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+
+  if (!clean) return 'PEGAWAI';
+  if (clean === 'SUPER ADMIN' || clean.includes('SUPER ADMIN') || clean === 'SUPERADMIN') {
+    return 'SUPER ADMIN';
+  }
+  if (
+    clean === 'ADMIN SDM' ||
+    clean.includes('ADMIN SDM') ||
+    clean.includes('STAF SDM') ||
+    clean.includes('HRD') ||
+    clean === 'ADMIN' ||
+    clean === 'SDM'
+  ) {
+    return 'ADMIN SDM';
+  }
+  if (
+    clean === 'MUDIR UNIT' ||
+    clean.includes('MUDIR') ||
+    clean.includes('DIREKTUR') ||
+    clean.includes('PIMPINAN UNIT') ||
+    clean.includes('PIMPINAN PESANTREN')
+  ) {
+    return 'MUDIR UNIT';
+  }
+  if (
+    clean === 'ATASAN LANGSUNG' ||
+    clean.includes('ATASAN') ||
+    clean.includes('KEPALA BIDANG') ||
+    clean.includes('KABID') ||
+    clean.includes('KEPALA BAGIAN') ||
+    clean.includes('KABAG') ||
+    clean.includes('KEPALA UNIT') ||
+    clean.includes('KEPALA SEKOLAH') ||
+    clean.includes('KEPSEK') ||
+    clean.includes('KASUBAG') ||
+    clean.includes('KASIE') ||
+    clean.includes('KOORDINATOR') ||
+    clean.includes('MANAJER') ||
+    clean.includes('MANAGER') ||
+    clean.includes('SUPERVISOR') ||
+    clean.includes('WAKA') ||
+    clean.includes('KETUA')
+  ) {
+    return 'ATASAN LANGSUNG';
+  }
+  return 'PEGAWAI';
+};
+
+export const normalizeAccountStatus = (rawStatus?: string): 'Aktif' | 'Nonaktif' => {
+  const clean = String(rawStatus || 'Aktif').trim().toLowerCase();
+  if (clean === 'nonaktif' || clean === 'non aktif' || clean === 'inactive' || clean === 'tidak aktif') {
+    return 'Nonaktif';
+  }
+  return 'Aktif';
+};
+
 // Simple deterministic hash for password verification
 export const hashPassword = (raw: string): string => {
   let h1 = 0xdeadbeef ^ raw.length;
@@ -365,6 +427,8 @@ export const deduplicateStoreRecords = (store: FullDatabaseStore): FullDatabaseS
     uniqueUsers.push({
       ...u,
       userId: finalUserId,
+      role: normalizeUserRole(u.role),
+      statusAkun: normalizeAccountStatus(u.statusAkun),
     });
   });
 
@@ -975,6 +1039,8 @@ export const syncPullFromGasSpreadsheet = async (
 
       return {
         ...u,
+        role: normalizeUserRole(u.role),
+        statusAkun: normalizeAccountStatus(u.statusAkun),
         passwordPlain: finalPlain,
         passwordHash: finalHash,
       } as UserAccount;
@@ -1102,13 +1168,14 @@ export const validatePermission = (
       message: 'Akses ditolak: Sesi pengguna tidak ditemukan. Silakan login kembali.',
     };
   }
-  if (actor.statusAkun !== 'Aktif') {
+  if (normalizeAccountStatus(actor.statusAkun) !== 'Aktif') {
     return { valid: false, message: 'Akses ditolak: Akun pengguna berstatus Nonaktif.' };
   }
-  if (actor.role === 'SUPER ADMIN') {
+  const normalizedRole = normalizeUserRole(actor.role);
+  if (normalizedRole === 'SUPER ADMIN') {
     return { valid: true };
   }
-  if (!allowedRoles.includes(actor.role)) {
+  if (!allowedRoles.includes(normalizedRole)) {
     return {
       valid: false,
       message: `Akses ditolak: Role Anda (${actor.role}) tidak memiliki wewenang untuk tindakan ini.`,
@@ -1300,11 +1367,12 @@ export const getVisibleLeaveRequests = (
   focusRequestId?: string | null
 ): LeaveRequest[] => {
   const allRequests = store.PERMOHONAN || [];
-  if (actor.role === 'ADMIN SDM' || actor.role === 'SUPER ADMIN') {
+  const actorRole = normalizeUserRole(actor.role);
+  if (actorRole === 'ADMIN SDM' || actorRole === 'SUPER ADMIN') {
     return allRequests;
   }
 
-  if (actor.role === 'MUDIR UNIT' || actor.role === 'ATASAN LANGSUNG') {
+  if (actorRole === 'MUDIR UNIT' || actorRole === 'ATASAN LANGSUNG') {
     return allRequests.filter(
       (r) => isRequestOwnedByUser(r, actor, store) || r.statusPermohonan !== 'DRAFT'
     );
