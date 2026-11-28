@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { UserAccount } from '../types';
 import {
+  checkSupabaseBackendStatus,
   FullDatabaseStore,
+  pushStoreToSupabase,
   setupDatabaseEngine,
+  SupabaseBackendStatus,
+  syncFromServerStore,
   syncPullFromGasSpreadsheet,
   syncPushToGasSpreadsheet,
 } from '../services/databaseService';
@@ -51,6 +55,120 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
   const [selectedGasFile, setSelectedGasFile] = useState(GAS_BACKEND_MODULES[0].filename);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [selectedSheetInspector, setSelectedSheetInspector] = useState(SHEET_NAMES[0]);
+
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseBackendStatus | null>(null);
+  const [isMigratingSupabase, setIsMigratingSupabase] = useState(false);
+  const [supabaseFeedback, setSupabaseFeedback] = useState<string | null>(null);
+  const [copiedSql, setCopiedSql] = useState(false);
+
+  const loadSupabaseStatus = async () => {
+    const st = await checkSupabaseBackendStatus();
+    setSupabaseStatus(st);
+  };
+
+  useEffect(() => {
+    loadSupabaseStatus();
+  }, []);
+
+  const handleMigrateToSupabase = async () => {
+    setIsMigratingSupabase(true);
+    setSupabaseFeedback('Menyinkronkan seluruh pegawai, akun, surat, dan TTD ke Supabase...');
+    const res = await pushStoreToSupabase(store);
+    if (res.ok && res.store) {
+      onStoreUpdate(res.store);
+    }
+    setSupabaseFeedback(res.message);
+    await loadSupabaseStatus();
+    setIsMigratingSupabase(false);
+  };
+
+  const handlePullFromSupabase = async () => {
+    setIsMigratingSupabase(true);
+    setSupabaseFeedback('Menarik data terbaru dari Supabase PostgreSQL...');
+    const next = await syncFromServerStore();
+    if (next) {
+      onStoreUpdate(next);
+      setSupabaseFeedback(
+        `Berhasil menarik data terbaru (${next.MASTER_PEGAWAI.length} Pegawai, ${next.PERMOHONAN.length} Permohonan).`
+      );
+    } else {
+      setSupabaseFeedback('Belum ada data tersimpan di server database.');
+    }
+    await loadSupabaseStatus();
+    setIsMigratingSupabase(false);
+  };
+
+  const SUPABASE_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS public.master_pegawai (
+  id_pegawai TEXT PRIMARY KEY,
+  nip TEXT,
+  nama_lengkap TEXT NOT NULL,
+  jabatan TEXT,
+  unit TEXT,
+  bidang TEXT,
+  bagian TEXT,
+  status_aktif TEXT DEFAULT 'Aktif',
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS public.users_akun (
+  user_id TEXT PRIMARY KEY,
+  id_pegawai TEXT,
+  nama_pengguna TEXT NOT NULL,
+  email TEXT,
+  role TEXT NOT NULL,
+  status_akun TEXT DEFAULT 'Aktif',
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS public.permohonan_izin (
+  id_permohonan TEXT PRIMARY KEY,
+  nomor_permohonan TEXT,
+  id_pegawai TEXT,
+  nama_pegawai TEXT,
+  status_permohonan TEXT,
+  tanggal_pengajuan TEXT,
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS public.persetujuan_ttd (
+  id_persetujuan TEXT PRIMARY KEY,
+  id_permohonan TEXT,
+  role_penyetuju TEXT,
+  keputusan TEXT,
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS public.arsip_dokumen (
+  id_dokumen TEXT PRIMARY KEY,
+  id_permohonan TEXT,
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS public.notifikasi (
+  id_notifikasi TEXT PRIMARY KEY,
+  user_id TEXT,
+  status_dibaca TEXT,
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS public.app_kv_store (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.master_pegawai ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.users_akun ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.permohonan_izin ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.persetujuan_ttd ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.arsip_dokumen ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifikasi ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_kv_store ENABLE ROW LEVEL SECURITY;`;
+
+  const handleCopySupabaseSql = () => {
+    navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
+    setCopiedSql(true);
+    setTimeout(() => setCopiedSql(false), 2000);
+  };
 
   const handleRunSetupDatabase = (e: React.FormEvent) => {
     e.preventDefault();
@@ -223,6 +341,84 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
           >
             <Download className="w-4 h-4" />
             Unduh File Spreadsheet 9 Sheet (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      {/* KARTU DATABASE UTAMA: SUPABASE POSTGRESQL (PERMANEN UNTUK VERCEL) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-700" />
+              <h3 className="text-sm font-bold text-slate-900">
+                Database Utama: Supabase (PostgreSQL Permanen)
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600">
+              Menyimpan seluruh Master Pegawai, Akun, Surat Permohonan, dan Tanda Tangan secara permanen di server agar nama pegawai selalu muncul di semua HP tanpa terhapus.
+            </p>
+          </div>
+          <div className="text-xs font-semibold shrink-0">
+            {supabaseStatus?.connected ? (
+              <span className="text-emerald-700">
+                Terhubung ({supabaseStatus.employeeCount ?? 0} Pegawai · {supabaseStatus.requestCount ?? 0} Surat)
+              </span>
+            ) : (
+              <span className="text-amber-700">
+                {supabaseStatus?.configured ? 'Tabel Belum Dibuat' : 'Menunggu Env Vercel'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {(supabaseFeedback || supabaseStatus?.message) && (
+          <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
+            {supabaseFeedback || supabaseStatus?.message}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs text-slate-600">
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+            <span className="font-semibold text-slate-900 block mb-0.5">1. Buat Tabel SQL</span>
+            Salin skrip SQL di tombol kanan, tempel di <strong>Supabase SQL Editor</strong>, lalu klik Run.
+          </div>
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+            <span className="font-semibold text-slate-900 block mb-0.5">2. Pasang Env di Vercel</span>
+            Tambahkan <code className="font-mono text-[11px]">SUPABASE_URL</code> dan <code className="font-mono text-[11px]">SUPABASE_SERVICE_ROLE_KEY</code> di Vercel Settings, lalu Redeploy.
+          </div>
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+            <span className="font-semibold text-slate-900 block mb-0.5">3. Migrasi Data 1-Klik</span>
+            Klik <strong>Dorong Data ke Supabase</strong> agar seluruh data pegawai &amp; surat langsung tersimpan permanen.
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={handleMigrateToSupabase}
+            disabled={isMigratingSupabase}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg disabled:opacity-50"
+          >
+            <UploadCloud className="w-3.5 h-3.5" />
+            {isMigratingSupabase ? 'Menyinkronkan...' : 'Dorong Data ke Supabase'}
+          </button>
+          <button
+            type="button"
+            onClick={handlePullFromSupabase}
+            disabled={isMigratingSupabase}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isMigratingSupabase ? 'animate-spin' : ''}`} />
+            Tarik dari Supabase
+          </button>
+          <button
+            type="button"
+            onClick={handleCopySupabaseSql}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg"
+          >
+            {copiedSql ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedSql ? 'Skrip SQL Tersalin' : 'Salin Skrip SQL Tabel'}
           </button>
         </div>
       </div>

@@ -213,7 +213,7 @@ export const MasterDataPegawaiView: React.FC<MasterDataPegawaiViewProps> = ({
     }
 
     ensureEmployeeUserSync(updatedStore);
-    saveDatabase(updatedStore);
+    saveDatabase(updatedStore, { replaceEmployees: true });
     onStoreUpdate(updatedStore);
     setIsFormOpen(false);
   };
@@ -242,7 +242,7 @@ export const MasterDataPegawaiView: React.FC<MasterDataPegawaiViewProps> = ({
       `Mengubah status aktif pegawai ${emp.namaLengkap} menjadi ${nextStatus}`
     );
 
-    saveDatabase(updatedStore);
+    saveDatabase(updatedStore, { replaceEmployees: true });
     onStoreUpdate(updatedStore);
     setFeedbackMsg({
       type: 'success',
@@ -290,7 +290,7 @@ export const MasterDataPegawaiView: React.FC<MasterDataPegawaiViewProps> = ({
       `Mengimpor ${validRows.length} data pegawai tervalidasi dari file Excel ${excelFileName} beserta sinkronisasi login Tanggal Lahir`
     );
 
-    saveDatabase(updatedStore);
+    saveDatabase(updatedStore, { replaceEmployees: true });
     onStoreUpdate(updatedStore);
     setExcelPreview(null);
     setExcelFileName('');
@@ -366,7 +366,7 @@ export const MasterDataPegawaiView: React.FC<MasterDataPegawaiViewProps> = ({
       `Membuat akun login untuk ${created.namaPengguna} (${created.email}) dengan role ${created.role} dan password format ddmmyyyy`
     );
 
-    saveDatabase(updatedStore);
+    saveDatabase(updatedStore, { replaceEmployees: true });
     onStoreUpdate(updatedStore);
     setNewUserForm({
       idPegawai: '',

@@ -216,13 +216,14 @@ export function App() {
   }, []);
 
   const [isSyncingData, setIsSyncingData] = useState(false);
+  const [isInitialSyncDone, setIsInitialSyncDone] = useState(false);
 
-  // Simpan ke localStorage saja saat state berubah (jangan auto-push ke Google Spreadsheet saat baru buka halaman agar tidak menimpa editan/hapusan di Spreadsheet)
+  // Simpan ke localStorage saja saat state React berubah (write ke Supabase/server dilakukan langsung oleh aksi mutasi agar browser baru tidak pernah menimpa database dengan 5 akun bawaan)
   useEffect(() => {
-    saveDatabase(store, { skipCloudPush: true });
+    saveDatabase(store, { skipCloudPush: true, skipServerPush: true });
   }, [store]);
 
-  // Fungsi sinkronisasi terpusat: menarik surat & TTD terbaru dari /api/store dan Google Spreadsheet
+  // Fungsi sinkronisasi terpusat: menarik daftar pegawai, surat & TTD terbaru dari Supabase (/api/store) dan Google Spreadsheet
   const refreshLatestData = React.useCallback(async () => {
     setIsSyncingData(true);
     try {
@@ -240,10 +241,25 @@ export function App() {
       }
     } finally {
       setIsSyncingData(false);
+      setIsInitialSyncDone(true);
     }
   }, []);
 
-  // Tarik otomatis saat aplikasi dibuka, saat tab kembali fokus, dan berkala tiap 25 detik agar Admin SDM selalu melihat surat & TTD terupdate
+  // Jika sesi tersimpan sebelumnya belum ketemu saat boot awal (sebelum data USERS ditarik dari Supabase), pulihkan otomatis setelah USERS tiba
+  useEffect(() => {
+    if (!currentUser && store.USERS.length > 0) {
+      const restored = loadSavedSession(store.USERS);
+      if (restored) {
+        setCurrentUser(restored.user);
+        setIsAdminSdmSession(restored.isAdminSdm);
+        if (deepLinkReqId) {
+          setActiveMenu('persetujuan');
+        }
+      }
+    }
+  }, [store.USERS, currentUser, deepLinkReqId]);
+
+  // Tarik otomatis saat aplikasi dibuka, saat tab kembali fokus, dan berkala tiap 25 detik agar daftar pegawai, surat & TTD selalu terupdate
   useEffect(() => {
     refreshLatestData();
     const handleFocus = () => {
@@ -685,6 +701,7 @@ export function App() {
       `Admin SDM beralih ke mode pegawai ${switchedUser.namaPengguna} (${switchedUser.role}) tanpa password.`
     );
 
+    saveDatabase(updatedStore, { skipCloudPush: true });
     setStore(updatedStore);
     setCurrentUser(switchedUser);
     saveUserSession(switchedUser, true);
@@ -696,6 +713,7 @@ export function App() {
     updatedStore.NOTIFIKASI = updatedStore.NOTIFIKASI.map((n) =>
       n.idNotifikasi === idNotifikasi ? { ...n, statusDibaca: 'SUDAH DIBACA' } : n
     );
+    saveDatabase(updatedStore, { skipCloudPush: true });
     setStore(updatedStore);
   };
 
@@ -708,6 +726,7 @@ export function App() {
         ? { ...n, statusDibaca: 'SUDAH DIBACA' }
         : n
     );
+    saveDatabase(updatedStore, { skipCloudPush: true });
     setStore(updatedStore);
   };
 
@@ -845,9 +864,28 @@ export function App() {
                 {showNameDropdown && loginNameQuery.trim().length > 0 && (
                   <div className="mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-md max-h-52 overflow-y-auto z-30 divide-y divide-slate-100">
                     {matchingEmployees.length === 0 ? (
-                      <div className="p-3 text-xs text-red-700 bg-red-50">
-                        Nama tidak ditemukan. Periksa ejaan atau hubungi Admin SDM.
-                      </div>
+                      !isInitialSyncDone || isSyncingData ? (
+                        <div className="p-3 text-xs text-slate-600 bg-slate-50 flex items-center gap-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />
+                          <span>Sedang memuat daftar pegawai dari database...</span>
+                        </div>
+                      ) : (
+                        <div className="p-3 text-xs text-red-700 bg-red-50 flex items-center justify-between gap-2">
+                          <span>Nama tidak ditemukan. Periksa ejaan atau muat ulang.</span>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              refreshLatestData();
+                            }}
+                            onClick={() => refreshLatestData()}
+                            className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-red-200 text-red-800 hover:bg-red-100 rounded-md"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            Muat Ulang
+                          </button>
+                        </div>
+                      )
                     ) : (
                       matchingEmployees.map((emp, idx) => {
                         const isSelected =

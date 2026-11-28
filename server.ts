@@ -1,110 +1,26 @@
 import express from 'express';
 import type { Request, Response } from 'express';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import {
+  checkSupabaseHealth,
+  loadStoreFromBackend,
+  saveStoreToBackend,
+} from './src/server/supabaseStore';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const SHARED_STORE_FILE = '/tmp/alandalus_shared_store_v1.json';
 
-function getStatusRank(status?: string): number {
-  switch (status) {
-    case 'DIARSIPKAN':
-      return 60;
-    case 'DISETUJUI':
-    case 'DITOLAK MUDIR':
-    case 'PERLU REVISI MUDIR':
-      return 50;
-    case 'MENUNGGU PERSETUJUAN MUDIR':
-    case 'DITOLAK ATASAN':
-    case 'PERLU REVISI ATASAN':
-      return 40;
-    case 'MENUNGGU PERSETUJUAN ATASAN':
-      return 30;
-    case 'DRAFT':
-      return 10;
-    default:
-      return 0;
-  }
-}
-
-function isValidSig(val: any): boolean {
-  return typeof val === 'string' && val.trim().startsWith('data:image/') && val.trim().length > 100;
-}
-
-function pickSig(primary: any, fallback: any): string {
-  if (isValidSig(primary)) return primary.trim();
-  if (isValidSig(fallback)) return fallback.trim();
-  return '';
-}
-
-function pickText(primary: any, fallback: any): string {
-  const p = String(primary || '').trim();
-  if (p && p !== '-') return p;
-  const f = String(fallback || '').trim();
-  if (f && f !== '-') return f;
-  return '';
-}
-
-function mergeRequestRecords(existingList: any[], incomingList: any[]): any[] {
-  const map = new Map<string, any>();
-  for (const r of existingList || []) {
-    if (r && r.idPermohonan) {
-      map.set(r.idPermohonan, r);
-    }
-  }
-  for (const inc of incomingList || []) {
-    if (!inc || !inc.idPermohonan) continue;
-    const prev = map.get(inc.idPermohonan);
-    if (!prev) {
-      map.set(inc.idPermohonan, inc);
-      continue;
-    }
-    const prevRank = getStatusRank(prev.statusPermohonan);
-    const incRank = getStatusRank(inc.statusPermohonan);
-    const primary = incRank >= prevRank ? inc : prev;
-    const secondary = incRank >= prevRank ? prev : inc;
-    const base = { ...secondary, ...primary };
-    base.ttdPemohonUrl = pickSig(primary.ttdPemohonUrl, secondary.ttdPemohonUrl);
-    base.waktuTtdPemohon = pickText(primary.waktuTtdPemohon, secondary.waktuTtdPemohon) || undefined;
-    base.ttdAtasanUrl = pickSig(primary.ttdAtasanUrl, secondary.ttdAtasanUrl);
-    base.namaAtasan = pickText(primary.namaAtasan, secondary.namaAtasan) || undefined;
-    base.waktuTtdAtasan = pickText(primary.waktuTtdAtasan, secondary.waktuTtdAtasan) || undefined;
-    base.ttdMudirUrl = pickSig(primary.ttdMudirUrl, secondary.ttdMudirUrl);
-    base.namaMudir = pickText(primary.namaMudir, secondary.namaMudir) || undefined;
-    base.waktuTtdMudir = pickText(primary.waktuTtdMudir, secondary.waktuTtdMudir) || undefined;
-    base.nip = pickText(primary.nip, secondary.nip);
-    base.idPegawaiPengganti = pickText(primary.idPegawaiPengganti, secondary.idPegawaiPengganti) || '-';
-    base.namaPegawaiPengganti = pickText(primary.namaPegawaiPengganti, secondary.namaPegawaiPengganti) || '-';
-    base.noWaPegawaiPengganti = pickText(primary.noWaPegawaiPengganti, secondary.noWaPegawaiPengganti) || '-';
-    base.catatanDelegasiTugas = pickText(primary.catatanDelegasiTugas, secondary.catatanDelegasiTugas) || '-';
-    base.urlPdf = pickText(primary.urlPdf, secondary.urlPdf) || '-';
-    map.set(inc.idPermohonan, base);
-  }
-  return Array.from(map.values());
-}
-
-function loadSharedServerStore(): Record<string, any> | null {
+function isSafeGasUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string') return false;
   try {
-    if (fs.existsSync(SHARED_STORE_FILE)) {
-      const raw = fs.readFileSync(SHARED_STORE_FILE, 'utf-8');
-      return JSON.parse(raw);
-    }
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' && parsed.hostname === 'script.google.com';
   } catch {
-    // Abaikan jika belum ada
-  }
-  return null;
-}
-
-function saveSharedServerStore(nextStore: Record<string, any>): void {
-  try {
-    fs.writeFileSync(SHARED_STORE_FILE, JSON.stringify(nextStore), 'utf-8');
-  } catch {
-    // Abaikan jika gagal tulis
+    return false;
   }
 }
 
@@ -276,87 +192,59 @@ async function startServer() {
 
   app.use(express.json({ limit: '15mb' }));
 
-  // Endpoint 0: Shared Database Store antar HP/Browser (agar saat Atasan / Mudir klik link WA langsung muncul suratnya)
-  app.get('/api/store', (_req: Request, res: Response) => {
-    const shared = loadSharedServerStore();
-    res.json({
-      ok: true,
-      store: shared,
-    });
+  // Endpoint 0A: Cek status koneksi Supabase PostgreSQL
+  app.get('/api/supabase/status', async (_req: Request, res: Response) => {
+    try {
+      const health = await checkSupabaseHealth();
+      res.json({ ok: true, ...health });
+    } catch {
+      res.status(500).json({
+        ok: false,
+        configured: false,
+        connected: false,
+        message: 'Gagal memeriksa status koneksi Supabase.',
+      });
+    }
   });
 
-  app.post('/api/store', (req: Request, res: Response) => {
+  // Endpoint 0B: Shared Database Store (Supabase PostgreSQL sebagai database utama permanen)
+  app.get('/api/store', async (_req: Request, res: Response) => {
+    try {
+      const { store, source } = await loadStoreFromBackend();
+      res.json({
+        ok: true,
+        store,
+        source,
+      });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Gagal memuat data dari server database.' });
+    }
+  });
+
+  app.post('/api/store', async (req: Request, res: Response) => {
     try {
       const incoming = req.body?.store;
       const replaceAll = Boolean(req.body?.replaceAll);
-      if (!incoming || typeof incoming !== 'object') {
+      const replaceEmployees = Boolean(req.body?.replaceEmployees);
+      if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
         res.status(400).json({ ok: false, error: 'Payload store tidak valid.' });
         return;
       }
 
-      const existing = loadSharedServerStore();
-      if (!existing || replaceAll) {
-        saveSharedServerStore(incoming);
-        res.json({ ok: true, store: incoming });
-        return;
-      }
+      const result = await saveStoreToBackend(incoming, {
+        replaceAll,
+        replaceEmployees,
+      });
 
-      const mergedPermohonan = mergeRequestRecords(
-        existing.PERMOHONAN || [],
-        incoming.PERMOHONAN || []
-      );
-
-      const seenPersetujuan = new Map<string, any>();
-      for (const a of [...(incoming.PERSETUJUAN || []), ...(existing.PERSETUJUAN || [])]) {
-        if (a && a.idPersetujuan && !seenPersetujuan.has(a.idPersetujuan)) {
-          seenPersetujuan.set(a.idPersetujuan, a);
-        }
-      }
-
-      const seenArsip = new Map<string, any>();
-      for (const d of [...(incoming.ARSIP_DOKUMEN || []), ...(existing.ARSIP_DOKUMEN || [])]) {
-        const k = d?.idPermohonan || d?.idDokumen;
-        if (k && !seenArsip.has(k)) {
-          seenArsip.set(k, d);
-        }
-      }
-
-      const seenNotif = new Map<string, any>();
-      for (const n of [...(incoming.NOTIFIKASI || []), ...(existing.NOTIFIKASI || [])]) {
-        if (n && n.idNotifikasi && !seenNotif.has(n.idNotifikasi)) {
-          seenNotif.set(n.idNotifikasi, n);
-        }
-      }
-
-      const mergedStore = {
-        ...existing,
-        ...incoming,
-        status: {
-          ...(existing.status || {}),
-          ...(incoming.status || {}),
-          gasWebAppUrl:
-            incoming.status?.gasWebAppUrl || existing.status?.gasWebAppUrl || '',
-        },
-        MASTER_PEGAWAI:
-          Array.isArray(incoming.MASTER_PEGAWAI) &&
-          incoming.MASTER_PEGAWAI.length >= (existing.MASTER_PEGAWAI?.length || 0)
-            ? incoming.MASTER_PEGAWAI
-            : existing.MASTER_PEGAWAI || incoming.MASTER_PEGAWAI || [],
-        USERS:
-          Array.isArray(incoming.USERS) &&
-          incoming.USERS.length >= (existing.USERS?.length || 0)
-            ? incoming.USERS
-            : existing.USERS || incoming.USERS || [],
-        PERMOHONAN: mergedPermohonan,
-        PERSETUJUAN: Array.from(seenPersetujuan.values()),
-        ARSIP_DOKUMEN: Array.from(seenArsip.values()),
-        NOTIFIKASI: Array.from(seenNotif.values()),
-      };
-
-      saveSharedServerStore(mergedStore);
-      res.json({ ok: true, store: mergedStore });
-    } catch (err: any) {
-      res.status(500).json({ ok: false, error: err?.message || 'Gagal menyimpan store' });
+      res.json({
+        ok: true,
+        store: result.store,
+        source: result.source,
+        skippedBootstrapOverwrite: Boolean(result.skippedBootstrapOverwrite),
+      });
+    } catch (err) {
+      console.error('POST /api/store failed:', err);
+      res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke database.' });
     }
   });
 
@@ -453,11 +341,7 @@ async function startServer() {
       }
 
       // 3. Jika URL Google Apps Script (GAS) terhubung, teruskan juga event WhatsApp ke GAS
-      if (
-        typeof gasWebAppUrl === 'string' &&
-        gasWebAppUrl.trim().startsWith('https://script.google.com/') &&
-        cleanedPhone
-      ) {
+      if (isSafeGasUrl(gasWebAppUrl) && cleanedPhone) {
         try {
           await fetch(gasWebAppUrl.trim(), {
             method: 'POST',

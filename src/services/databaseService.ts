@@ -870,17 +870,119 @@ export const mergeLeaveRequests = (
   );
 };
 
+const BOOTSTRAP_SEED_IDS = new Set([
+  '20261110001',
+  '19950101002',
+  '19850202003',
+  '19800303004',
+  '19750505005',
+]);
+
+export const isBootstrapOnlyStore = (store?: FullDatabaseStore | null): boolean => {
+  if (!store) return true;
+  const emps = Array.isArray(store.MASTER_PEGAWAI) ? store.MASTER_PEGAWAI : [];
+  const reqs = Array.isArray(store.PERMOHONAN) ? store.PERMOHONAN : [];
+  if (reqs.length > 0) return false;
+  if (emps.length === 0) return true;
+  if (emps.length > BOOTSTRAP_SEED_IDS.size) return false;
+  return emps.every((e) =>
+    BOOTSTRAP_SEED_IDS.has(String(e?.idPegawai || e?.nip || '').trim())
+  );
+};
+
+export interface SupabaseBackendStatus {
+  ok: boolean;
+  configured: boolean;
+  connected: boolean;
+  employeeCount?: number;
+  requestCount?: number;
+  message: string;
+}
+
+export const checkSupabaseBackendStatus = async (): Promise<SupabaseBackendStatus> => {
+  try {
+    const res = await fetch('/api/supabase/status', { cache: 'no-store' });
+    const json = await res.json();
+    return {
+      ok: Boolean(json?.ok),
+      configured: Boolean(json?.configured),
+      connected: Boolean(json?.connected),
+      employeeCount: typeof json?.employeeCount === 'number' ? json.employeeCount : undefined,
+      requestCount: typeof json?.requestCount === 'number' ? json.requestCount : undefined,
+      message: String(json?.message || 'Status Supabase tidak diketahui.'),
+    };
+  } catch {
+    return {
+      ok: false,
+      configured: false,
+      connected: false,
+      message: 'Tidak dapat menghubungi endpoint /api/supabase/status.',
+    };
+  }
+};
+
+export const pushStoreToSupabase = async (
+  store: FullDatabaseStore
+): Promise<{ ok: boolean; source?: string; message: string; store?: FullDatabaseStore }> => {
+  try {
+    const res = await fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        store,
+        replaceAll: true,
+        replaceEmployees: true,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json?.ok) {
+      return {
+        ok: false,
+        message: json?.error || 'Gagal mendorong data ke Supabase.',
+      };
+    }
+    const next = (json.store as FullDatabaseStore) || store;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    return {
+      ok: true,
+      source: json.source,
+      store: next,
+      message:
+        json.source === 'supabase'
+          ? `Seluruh data berhasil disinkronkan permanen ke Supabase PostgreSQL (${next.MASTER_PEGAWAI.length} Pegawai, ${next.PERMOHONAN.length} Permohonan).`
+          : 'Tersimpan di server lokal (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum diisi di Vercel/server).',
+    };
+  } catch {
+    return {
+      ok: false,
+      message: 'Gagal terhubung ke server /api/store saat migrasi ke Supabase.',
+    };
+  }
+};
+
 export const saveDatabase = (
   store: FullDatabaseStore,
-  options?: { skipCloudPush?: boolean; skipServerPush?: boolean }
+  options?: {
+    skipCloudPush?: boolean;
+    skipServerPush?: boolean;
+    replaceAll?: boolean;
+    replaceEmployees?: boolean;
+  }
 ): void => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
 
-  if (!options?.skipServerPush && typeof window !== 'undefined') {
+  const shouldSkipBootstrapPush =
+    !options?.replaceAll && !options?.replaceEmployees && isBootstrapOnlyStore(store);
+
+  if (!options?.skipServerPush && !shouldSkipBootstrapPush && typeof window !== 'undefined') {
     fetch('/api/store', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ store }),
+      body: JSON.stringify({
+        store,
+        replaceAll: Boolean(options?.replaceAll),
+        replaceEmployees: Boolean(options?.replaceEmployees),
+      }),
     }).catch(() => {});
   }
 
@@ -896,9 +998,9 @@ export const saveDatabase = (
 };
 
 /**
- * Menarik & menggabungkan data terbaru dari Shared Server Store (/api/store)
- * agar ketika Atasan Langsung, Mudir, atau Admin SDM membuka aplikasi dari HP/browser berbeda,
- * seluruh surat dan tanda tangan terupdate langsung tersedia.
+ * Menarik & menggabungkan data terbaru dari Backend Database (Supabase PostgreSQL / /api/store)
+ * agar ketika Pegawai, Atasan Langsung, Mudir, atau Admin SDM membuka aplikasi dari HP/browser baru,
+ * seluruh daftar pegawai, surat, dan tanda tangan terupdate langsung tersedia tanpa hilang.
  */
 export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> => {
   try {
@@ -906,18 +1008,26 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
     if (!res.ok) return null;
     const json = await res.json();
     const remote = json?.store as FullDatabaseStore | null;
+    const source = String(json?.source || '');
     const local = loadDatabase();
 
     if (!remote || typeof remote !== 'object') {
-      if (local.PERMOHONAN.length > 0) {
+      // Jika database Supabase/server masih kosong namun browser ini punya data pegawai/surat asli, dorong sekali ke server
+      if (!isBootstrapOnlyStore(local)) {
         fetch('/api/store', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ store: local }),
+          body: JSON.stringify({ store: local, replaceEmployees: true }),
         }).catch(() => {});
       }
       return local;
     }
+
+    const remoteIsReal =
+      source === 'supabase' ||
+      (!isBootstrapOnlyStore(remote) &&
+        Array.isArray(remote.MASTER_PEGAWAI) &&
+        remote.MASTER_PEGAWAI.length > 0);
 
     const seenPersetujuan = new Map<string, ApprovalRecord>();
     for (const a of [...(remote.PERSETUJUAN || []), ...(local.PERSETUJUAN || [])]) {
@@ -958,26 +1068,50 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
       }
     }
 
+    const nextEmployees =
+      remoteIsReal && Array.isArray(remote.MASTER_PEGAWAI) && remote.MASTER_PEGAWAI.length > 0
+        ? remote.MASTER_PEGAWAI
+        : Array.isArray(remote.MASTER_PEGAWAI) &&
+            remote.MASTER_PEGAWAI.length > (local.MASTER_PEGAWAI?.length || 0)
+          ? remote.MASTER_PEGAWAI
+          : local.MASTER_PEGAWAI;
+
+    const nextUsers =
+      remoteIsReal && Array.isArray(remote.USERS) && remote.USERS.length > 0
+        ? remote.USERS
+        : Array.isArray(remote.USERS) && remote.USERS.length > (local.USERS?.length || 0)
+          ? remote.USERS
+          : local.USERS;
+
     const nextStore: FullDatabaseStore = {
       ...local,
       status: {
         ...local.status,
         ...(remote.status || {}),
+        connectionMode:
+          source === 'supabase'
+            ? 'SUPABASE_CLOUD'
+            : remote.status?.connectionMode || local.status.connectionMode,
         gasWebAppUrl: local.status?.gasWebAppUrl || remote.status?.gasWebAppUrl || '',
       },
-      MASTER_PEGAWAI:
-        Array.isArray(remote.MASTER_PEGAWAI) &&
-        remote.MASTER_PEGAWAI.length > (local.MASTER_PEGAWAI?.length || 0)
-          ? remote.MASTER_PEGAWAI
-          : local.MASTER_PEGAWAI,
-      USERS:
-        Array.isArray(remote.USERS) && remote.USERS.length > (local.USERS?.length || 0)
-          ? remote.USERS
-          : local.USERS,
+      MASTER_PEGAWAI: nextEmployees,
+      USERS: nextUsers,
       PERMOHONAN: mergedPermohonan,
       PERSETUJUAN: mergedPersetujuan,
       ARSIP_DOKUMEN: Array.from(seenArsip.values()),
       NOTIFIKASI: Array.from(seenNotif.values()),
+      KETENTUAN_IZIN_CUTI:
+        Array.isArray(remote.KETENTUAN_IZIN_CUTI) && remote.KETENTUAN_IZIN_CUTI.length > 0
+          ? remote.KETENTUAN_IZIN_CUTI
+          : local.KETENTUAN_IZIN_CUTI,
+      PENGATURAN:
+        Array.isArray(remote.PENGATURAN) && remote.PENGATURAN.length > 0
+          ? remote.PENGATURAN
+          : local.PENGATURAN,
+      LOG_AKTIVITAS:
+        Array.isArray(remote.LOG_AKTIVITAS) && remote.LOG_AKTIVITAS.length > 0
+          ? remote.LOG_AKTIVITAS
+          : local.LOG_AKTIVITAS,
     };
 
     deduplicateStoreRecords(nextStore);
@@ -1299,9 +1433,10 @@ export const syncPullFromGasSpreadsheet = async (
     };
 
     ensureEmployeeUserSync(nextStore, { fromSpreadsheetPull: true });
-    // Simpan ke localStorage & Server Store
+    // Simpan ke localStorage & Supabase Server Store (authoritative employee sync)
     saveDatabase(nextStore, {
       skipCloudPush: !hadLegacyHashInSpreadsheet && deletedFromUsersSheet.size === 0,
+      replaceEmployees: true,
     });
 
     return {
