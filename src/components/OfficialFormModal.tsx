@@ -401,8 +401,10 @@ export const OfficialFormModal: React.FC<OfficialFormModalProps> = ({
         </div>
 
         {/* Document Paper Viewport */}
-        <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-8 flex justify-center">
-          <OfficialLetterPaper request={request} employee={employee} />
+        <div className="flex-1 overflow-auto bg-slate-100 p-3 sm:p-6">
+          <div className="min-w-[640px] max-w-[210mm] mx-auto">
+            <OfficialLetterPaper request={request} employee={employee} />
+          </div>
         </div>
       </div>
     </div>

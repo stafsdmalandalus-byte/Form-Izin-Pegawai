@@ -1,10 +1,10 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 import {
-  checkSupabaseHealth,
+  checkServerGasHealth,
   loadStoreFromBackend,
   saveStoreToBackend,
-} from '../src/server/supabaseStore.ts';
+} from '../src/server/sharedStore.ts';
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
@@ -60,28 +60,31 @@ function detectConfiguredProvider() {
   };
 }
 
-// Health check Supabase PostgreSQL (tanpa pernah membocorkan kunci/kredensial)
-app.get('/api/supabase/status', async (_req: Request, res: Response) => {
+// Status koneksi GAS_WEB_APP_URL di sisi server (Vercel / Cloud Run)
+app.get('/api/gas/status', async (_req: Request, res: Response) => {
   try {
-    const health = await checkSupabaseHealth();
+    const health = await checkServerGasHealth();
     res.json({ ok: true, ...health });
   } catch {
     res.status(500).json({
       ok: false,
-      configured: false,
-      connected: false,
-      message: 'Gagal memeriksa status koneksi Supabase.',
+      envConfigured: false,
+      hasGasUrl: false,
+      employeeCount: 0,
+      requestCount: 0,
+      message: 'Gagal memeriksa status koneksi Google Spreadsheet di server.',
     });
   }
 });
 
-// Shared Store endpoints (Supabase PostgreSQL sebagai penyimpanan permanen utama)
-app.get('/api/store', async (_req: Request, res: Response) => {
+// Shared Store endpoints (otomatis menarik dari Google Spreadsheet via GAS_WEB_APP_URL saat Vercel cold-start)
+app.get('/api/store', async (req: Request, res: Response) => {
   try {
-    const { store, source } = await loadStoreFromBackend();
-    res.json({ ok: true, store, source });
+    const forceRefresh = req.query.refresh === '1' || req.query.force === '1';
+    const { store, source, envGasConfigured } = await loadStoreFromBackend({ forceRefresh });
+    res.json({ ok: true, store, source, envGasConfigured });
   } catch {
-    res.status(500).json({ ok: false, error: 'Gagal memuat data dari server database.' });
+    res.status(500).json({ ok: false, error: 'Gagal memuat data dari server.' });
   }
 });
 
@@ -109,7 +112,7 @@ app.post('/api/store', async (req: Request, res: Response) => {
     });
   } catch (err) {
     console.error('POST /api/store failed:', err);
-    res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke database.' });
+    res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke server.' });
   }
 });
 

@@ -223,20 +223,22 @@ export function App() {
     saveDatabase(store, { skipCloudPush: true, skipServerPush: true });
   }, [store]);
 
-  // Fungsi sinkronisasi terpusat (Dual-Mode):
-  // - Jika Supabase aktif: selalu baca cepat dari Supabase (Google Sheets tetap menerima auto-push tiap perubahan & bisa ditarik manual oleh Admin SDM)
-  // - Jika Supabase belum aktif: fallback tarik dari Google Spreadsheet via GAS
-  const refreshLatestData = React.useCallback(async () => {
+  // Fungsi sinkronisasi terpusat: menarik daftar pegawai, surat & TTD terbaru dari /api/store dan fallback langsung ke Google Spreadsheet jika masih kosong
+  const refreshLatestData = React.useCallback(async (forceRefresh = false) => {
     setIsSyncingData(true);
     try {
-      const serverMerged = await syncFromServerStore();
+      const serverMerged = await syncFromServerStore(forceRefresh);
       if (serverMerged) {
         setStore(serverMerged);
       }
       const latestLocal = serverMerged || loadDatabase();
-      const isSupabaseActive = latestLocal.status?.connectionMode === 'SUPABASE_CLOUD';
       const gasUrl = latestLocal.status?.gasWebAppUrl;
-      if (!isSupabaseActive && gasUrl && gasUrl.startsWith('https://script.google.com/')) {
+      const onlyBootstrap = latestLocal.MASTER_PEGAWAI.length <= 1;
+      if (
+        gasUrl &&
+        gasUrl.startsWith('https://script.google.com/') &&
+        (!serverMerged || onlyBootstrap)
+      ) {
         const res = await syncPullFromGasSpreadsheet(gasUrl);
         if (res.ok) {
           setStore(res.store);
@@ -283,12 +285,14 @@ export function App() {
   // Pencarian langsung (live autocomplete) dari Daftar Pegawai (MASTER_PEGAWAI)
   const matchingEmployees = useMemo(() => {
     const q = loginNameQuery.trim().toLowerCase();
-    const activeEmployees = store.MASTER_PEGAWAI.filter((e) => e.statusAktif === 'Aktif');
+    const activeEmployees = store.MASTER_PEGAWAI.filter(
+      (e) => normalizeAccountStatus(e.statusAktif) === 'Aktif'
+    );
     if (!q) return [];
     return activeEmployees.filter(
       (e) =>
-        e.namaLengkap.toLowerCase().includes(q) ||
-        e.jabatan.toLowerCase().includes(q)
+        String(e.namaLengkap || '').toLowerCase().includes(q) ||
+        String(e.jabatan || '').toLowerCase().includes(q)
     );
   }, [store.MASTER_PEGAWAI, loginNameQuery]);
 
@@ -301,7 +305,9 @@ export function App() {
     const q = loginNameQuery.trim().toLowerCase();
     if (!q) return null;
     const exact = store.MASTER_PEGAWAI.find(
-      (e) => e.statusAktif === 'Aktif' && e.namaLengkap.trim().toLowerCase() === q
+      (e) =>
+        normalizeAccountStatus(e.statusAktif) === 'Aktif' &&
+        String(e.namaLengkap || '').trim().toLowerCase() === q
     );
     if (exact) return exact;
     if (matchingEmployees.length === 1) {
@@ -755,13 +761,16 @@ export function App() {
   // TAMPILAN LOGIN MINIMALIS & RINGKAS (HP & LAPTOP)
   // ===========================================================================
   if (!currentUser) {
+    const activeEmployeeCount = store.MASTER_PEGAWAI.filter(
+      (e) => normalizeAccountStatus(e.statusAktif) === 'Aktif'
+    ).length;
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col justify-between px-4 py-8">
+      <div className="min-h-[100dvh] bg-slate-50 flex flex-col justify-between px-3.5 sm:px-4 py-6 sm:py-10 overflow-x-hidden">
         <div className="flex-1 flex items-center justify-center">
-          <div className="w-full max-w-md space-y-6">
+          <div className="w-full max-w-md space-y-5 sm:space-y-6">
             {/* Identitas Pesantren Ringkas */}
             <div className="text-center space-y-2">
-              <div className="w-14 h-14 bg-white border border-slate-200 rounded-xl mx-auto flex items-center justify-center p-2">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 bg-white border border-slate-200 rounded-xl mx-auto flex items-center justify-center p-2">
                 <img
                   src={AL_ANDALUS_LOGO_PATH}
                   alt="Logo Pesantren Islam Internasional Al-Andalus"
@@ -770,7 +779,7 @@ export function App() {
                 />
               </div>
               <div>
-                <h1 className="text-lg font-bold text-slate-900 tracking-tight">
+                <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                   SIM Izin &amp; Cuti Pegawai
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -782,7 +791,7 @@ export function App() {
             {/* Kartu Form Login */}
             <form
               onSubmit={handleLoginSubmit}
-              className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs"
             >
               {loginError && (
                 <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start justify-between gap-2">
@@ -799,12 +808,30 @@ export function App() {
 
               {/* Input Nama Pegawai */}
               <div className="relative">
-                <label
-                  htmlFor="login-employee-name"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Nama Pegawai
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor="login-employee-name"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Nama Pegawai
+                  </label>
+                  {isSyncingData || !isInitialSyncDone ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Memuat...
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => refreshLatestData(true)}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-emerald-700 transition-colors"
+                      title="Muat ulang daftar pegawai dari Google Spreadsheet"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>{activeEmployeeCount > 1 ? `${activeEmployeeCount} pegawai` : 'Muat ulang'}</span>
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -844,7 +871,7 @@ export function App() {
                       setLoginError(null);
                     }}
                     placeholder="Ketik nama Anda..."
-                    className="w-full min-h-[44px] pl-9 pr-9 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
+                    className="w-full min-h-[46px] pl-9 pr-9 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
                   />
                   {loginNameQuery && (
                     <button
@@ -855,7 +882,7 @@ export function App() {
                         setShowNameDropdown(false);
                         setLoginError(null);
                       }}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700"
                       aria-label="Hapus nama"
                     >
                       <X className="w-4 h-4" />
@@ -865,24 +892,24 @@ export function App() {
 
                 {/* Dropdown Autocomplete */}
                 {showNameDropdown && loginNameQuery.trim().length > 0 && (
-                  <div className="mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-md max-h-52 overflow-y-auto z-30 divide-y divide-slate-100">
+                  <div className="mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-md max-h-56 overflow-y-auto z-30 divide-y divide-slate-100">
                     {matchingEmployees.length === 0 ? (
                       !isInitialSyncDone || isSyncingData ? (
                         <div className="p-3 text-xs text-slate-600 bg-slate-50 flex items-center gap-2">
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />
-                          <span>Sedang memuat daftar pegawai dari database...</span>
+                          <span>Sedang memuat daftar pegawai dari Google Spreadsheet...</span>
                         </div>
                       ) : (
-                        <div className="p-3 text-xs text-red-700 bg-red-50 flex items-center justify-between gap-2">
+                        <div className="p-3 text-xs text-red-700 bg-red-50 flex flex-wrap items-center justify-between gap-2">
                           <span>Nama tidak ditemukan. Periksa ejaan atau muat ulang.</span>
                           <button
                             type="button"
                             onMouseDown={(e) => {
                               e.preventDefault();
-                              refreshLatestData();
+                              refreshLatestData(true);
                             }}
-                            onClick={() => refreshLatestData()}
-                            className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-red-200 text-red-800 hover:bg-red-100 rounded-md"
+                            onClick={() => refreshLatestData(true)}
+                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-red-200 text-red-800 hover:bg-red-100 rounded-md"
                           >
                             <RefreshCw className="w-3 h-3" />
                             Muat Ulang
@@ -970,12 +997,12 @@ export function App() {
                       setLoginError(null);
                     }}
                     placeholder="ddmmyyyy"
-                    className="w-full min-h-[44px] pl-9 pr-10 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
+                    className="w-full min-h-[46px] pl-9 pr-10 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700"
                     aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -986,7 +1013,7 @@ export function App() {
               <button
                 type="submit"
                 disabled={isLoggingIn}
-                className="w-full min-h-[44px] py-2.5 px-4 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] py-2.5 px-4 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isLoggingIn ? (
                   <>
@@ -1093,7 +1120,7 @@ export function App() {
     allowedNavItems.find((i) => i.id === activeMenu) || allowedNavItems[0];
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-50 flex flex-col lg:flex-row">
+    <div className="min-h-[100dvh] lg:h-screen lg:overflow-hidden bg-slate-50 flex flex-col lg:flex-row overflow-x-hidden">
       {/* Overlay Mobile Drawer */}
       {mobileSidebarOpen && (
         <div
@@ -1223,14 +1250,14 @@ export function App() {
       </aside>
 
       {/* KONTEN UTAMA */}
-      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto pb-16 lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto pb-20 lg:pb-0 overflow-x-hidden">
         {/* Top Bar Ringkas */}
-        <header className="h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="h-14 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+              className="lg:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 shrink-0"
               aria-label="Buka menu"
             >
               <Menu className="w-5 h-5" />
@@ -1244,13 +1271,13 @@ export function App() {
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={refreshLatestData}
+              onClick={() => refreshLatestData(true)}
               disabled={isSyncingData}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
-              title="Tarik surat & tanda tangan terbaru"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+              title="Tarik data pegawai, surat & tanda tangan terbaru"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncingData ? 'animate-spin text-emerald-700' : ''}`} />
               <span className="hidden sm:inline">{isSyncingData ? 'Menyinkron...' : 'Segarkan'}</span>
@@ -1293,7 +1320,7 @@ export function App() {
         </header>
 
         {/* Viewport Konten */}
-        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 max-w-6xl w-full mx-auto min-w-0">
           {activeMenu === 'dashboard' && (
             <DashboardView
               store={store}
@@ -1308,7 +1335,7 @@ export function App() {
                 setEditingRequest(req);
                 setActiveMenu('permohonan_baru');
               }}
-              onRefreshData={refreshLatestData}
+              onRefreshData={() => refreshLatestData(true)}
               isSyncing={isSyncingData}
             />
           )}
@@ -1464,7 +1491,7 @@ export function App() {
       </div>
 
       {/* Navigasi Bawah Mobile Ringkas */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 h-14">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 min-h-[56px] pb-[env(safe-area-inset-bottom)]">
         <button
           type="button"
           onClick={() => setActiveMenu('dashboard')}

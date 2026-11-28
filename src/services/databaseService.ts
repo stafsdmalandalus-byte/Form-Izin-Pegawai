@@ -16,6 +16,7 @@ import {
   ARSIP_IZIN_ISO_FOLDER_ID,
   ARSIP_IZIN_ISO_FOLDER_NAME,
   ARSIP_IZIN_ISO_FOLDER_URL,
+  DEFAULT_GAS_WEB_APP_URL,
   INITIAL_LEAVE_POLICIES,
   INITIAL_SETTINGS,
   SHEET_NAMES,
@@ -191,10 +192,33 @@ export const normalizeBirthDateToDdMmYyyy = (raw?: string, nip?: string): string
   return '';
 };
 
-const getDefaultFiveRoleEmployees = (ts: string): Employee[] => [
+const LEGACY_DUMMY_IDS = new Set([
+  '19950101002',
+  '19850202003',
+  '19800303004',
+  '19750505005',
+  'PEG-001',
+  'ATASAN-01',
+  'MUDIR-01',
+]);
+
+const BOOTSTRAP_ADMIN_ID = '20261110001';
+
+const isLegacyDummyName = (name?: string): boolean => {
+  const clean = String(name || '').trim().toLowerCase();
+  return (
+    clean.startsWith('akun role pegawai') ||
+    clean.startsWith('akun role atasan') ||
+    clean.startsWith('akun role mudir') ||
+    clean === 'super administrator sistem'
+  );
+};
+
+// Hanya 1 akun darurat Admin SDM jika perangkat benar-benar belum pernah tersambung ke server / Google Spreadsheet
+const getDefaultFallbackAdminEmployees = (ts: string): Employee[] => [
   {
-    idPegawai: '20261110001',
-    nip: '20261110001',
+    idPegawai: BOOTSTRAP_ADMIN_ID,
+    nip: BOOTSTRAP_ADMIN_ID,
     namaLengkap: 'Staf SDM & Penjaminan Mutu',
     tanggalLahir: '10112026',
     jenisKelamin: 'Laki-laki',
@@ -211,154 +235,18 @@ const getDefaultFiveRoleEmployees = (ts: string): Employee[] => [
     tanggalDibuat: ts,
     tanggalDiperbarui: ts,
   },
-  {
-    idPegawai: '19950101002',
-    nip: '19950101002',
-    namaLengkap: 'Akun Role Pegawai (Pemohon)',
-    tanggalLahir: '01011995',
-    jenisKelamin: 'Laki-laki',
-    bidang: 'Pendidikan & Kurikulum',
-    bagian: 'Pengajaran',
-    jabatan: 'Guru / Musyrif',
-    unit: 'Unit Putra',
-    email: 'pegawai@alandalus.sch.id',
-    nomorTelepon: '081234567802',
-    idAtasanLangsung: '19850202003',
-    idMudirUnit: '19800303004',
-    statusKepegawaian: 'Pegawai Tetap',
-    statusAktif: 'Aktif',
-    tanggalDibuat: ts,
-    tanggalDiperbarui: ts,
-  },
-  {
-    idPegawai: '19850202003',
-    nip: '19850202003',
-    namaLengkap: 'Akun Role Atasan Langsung (Kepala Bidang)',
-    tanggalLahir: '02021985',
-    jenisKelamin: 'Laki-laki',
-    bidang: 'Pendidikan & Kurikulum',
-    bagian: 'Pimpinan Bidang',
-    jabatan: 'Kepala Bidang Pendidikan',
-    unit: 'Unit Putra',
-    email: 'atasan@alandalus.sch.id',
-    nomorTelepon: '081234567803',
-    idAtasanLangsung: '19800303004',
-    idMudirUnit: '19800303004',
-    statusKepegawaian: 'Pegawai Tetap',
-    statusAktif: 'Aktif',
-    tanggalDibuat: ts,
-    tanggalDiperbarui: ts,
-  },
-  {
-    idPegawai: '19800303004',
-    nip: '19800303004',
-    namaLengkap: 'Akun Role Mudir Unit',
-    tanggalLahir: '03031980',
-    jenisKelamin: 'Laki-laki',
-    bidang: 'Pimpinan Unit',
-    bagian: 'Mudir',
-    jabatan: 'Mudir Unit Putra',
-    unit: 'Unit Putra',
-    email: 'mudir@alandalus.sch.id',
-    nomorTelepon: '081234567804',
-    idAtasanLangsung: '-',
-    idMudirUnit: '-',
-    statusKepegawaian: 'Pegawai Tetap',
-    statusAktif: 'Aktif',
-    tanggalDibuat: ts,
-    tanggalDiperbarui: ts,
-  },
-  {
-    idPegawai: '19750505005',
-    nip: '19750505005',
-    namaLengkap: 'Super Administrator Sistem',
-    tanggalLahir: '05051975',
-    jenisKelamin: 'Laki-laki',
-    bidang: 'Direktorat',
-    bagian: 'Sistem Informasi',
-    jabatan: 'Super Admin',
-    unit: 'Direktorat Pesantren',
-    email: 'superadmin@alandalus.sch.id',
-    nomorTelepon: '081234567805',
-    idAtasanLangsung: '-',
-    idMudirUnit: '-',
-    statusKepegawaian: 'Pegawai Tetap',
-    statusAktif: 'Aktif',
-    tanggalDibuat: ts,
-    tanggalDiperbarui: ts,
-  },
 ];
 
-const getDefaultFiveRoleUsers = (ts: string): UserAccount[] => [
+const getDefaultFallbackAdminUsers = (ts: string): UserAccount[] => [
   {
     userId: 'USR-001',
-    idPegawai: '20261110001',
+    idPegawai: BOOTSTRAP_ADMIN_ID,
     namaPengguna: 'Staf SDM & Penjaminan Mutu',
     email: 'stafsdm.alandalus@gmail.com',
     passwordPlain: '10112026',
     passwordHash: hashPassword('10112026'),
     role: 'ADMIN SDM',
     unit: 'Kantor Pusat Al-Andalus',
-    idAtasan: '-',
-    idMudir: '-',
-    statusAkun: 'Aktif',
-    tanggalDibuat: ts,
-    terakhirLogin: ts,
-  },
-  {
-    userId: 'USR-002',
-    idPegawai: '19950101002',
-    namaPengguna: 'Akun Role Pegawai (Pemohon)',
-    email: 'pegawai@alandalus.sch.id',
-    passwordPlain: '01011995',
-    passwordHash: hashPassword('01011995'),
-    role: 'PEGAWAI',
-    unit: 'Unit Putra',
-    idAtasan: '19850202003',
-    idMudir: '19800303004',
-    statusAkun: 'Aktif',
-    tanggalDibuat: ts,
-    terakhirLogin: ts,
-  },
-  {
-    userId: 'USR-003',
-    idPegawai: '19850202003',
-    namaPengguna: 'Akun Role Atasan Langsung (Kepala Bidang)',
-    email: 'atasan@alandalus.sch.id',
-    passwordPlain: '02021985',
-    passwordHash: hashPassword('02021985'),
-    role: 'ATASAN LANGSUNG',
-    unit: 'Unit Putra',
-    idAtasan: '19800303004',
-    idMudir: '19800303004',
-    statusAkun: 'Aktif',
-    tanggalDibuat: ts,
-    terakhirLogin: ts,
-  },
-  {
-    userId: 'USR-004',
-    idPegawai: '19800303004',
-    namaPengguna: 'Akun Role Mudir Unit',
-    email: 'mudir@alandalus.sch.id',
-    passwordPlain: '03031980',
-    passwordHash: hashPassword('03031980'),
-    role: 'MUDIR UNIT',
-    unit: 'Unit Putra',
-    idAtasan: '-',
-    idMudir: '-',
-    statusAkun: 'Aktif',
-    tanggalDibuat: ts,
-    terakhirLogin: ts,
-  },
-  {
-    userId: 'USR-005',
-    idPegawai: '19750505005',
-    namaPengguna: 'Super Administrator Sistem',
-    email: 'superadmin@alandalus.sch.id',
-    passwordPlain: '05051975',
-    passwordHash: hashPassword('05051975'),
-    role: 'SUPER ADMIN',
-    unit: 'Direktorat Pesantren',
     idAtasan: '-',
     idMudir: '-',
     statusAkun: 'Aktif',
@@ -387,34 +275,51 @@ export const getNextUniqueUserId = (users: UserAccount[]): string => {
 };
 
 export const deduplicateStoreRecords = (store: FullDatabaseStore): FullDatabaseStore => {
-  // 1. Deduplikasi MASTER_PEGAWAI berdasarkan idPegawai / nip
+  // 1. Deduplikasi MASTER_PEGAWAI & bersihkan akun contoh lama yang sudah dihapus di Spreadsheet
   const seenEmpKeys = new Set<string>();
-  const uniqueEmployees: Employee[] = [];
+  const rawUniqueEmployees: Employee[] = [];
   (store.MASTER_PEGAWAI || []).forEach((emp) => {
-    const key = `${String(emp.idPegawai || emp.nip || '').trim().toLowerCase()}|${String(
-      emp.namaLengkap || ''
-    )
-      .trim()
-      .toLowerCase()}`;
+    const rawId = String(emp.idPegawai || emp.nip || '').trim();
+    if (LEGACY_DUMMY_IDS.has(rawId) || isLegacyDummyName(emp.namaLengkap)) {
+      return;
+    }
+    const key = `${rawId.toLowerCase()}|${String(emp.namaLengkap || '').trim().toLowerCase()}`;
     if (!seenEmpKeys.has(key)) {
       seenEmpKeys.add(key);
-      uniqueEmployees.push(emp);
+      rawUniqueEmployees.push(emp);
     }
   });
 
-  // 2. Deduplikasi USERS berdasarkan idPegawai / namaPengguna & pastikan setiap userId 100% unik
+  const hasRealEmployees = rawUniqueEmployees.some(
+    (e) => String(e.idPegawai || e.nip || '').trim() !== BOOTSTRAP_ADMIN_ID
+  );
+  const uniqueEmployees = hasRealEmployees
+    ? rawUniqueEmployees.filter(
+        (e) => String(e.idPegawai || e.nip || '').trim() !== BOOTSTRAP_ADMIN_ID
+      )
+    : rawUniqueEmployees;
+
+  // 2. Deduplikasi USERS & pastikan akun contoh lama ikut terhapus bersih
   const seenPersonKeys = new Set<string>();
   const seenUserIds = new Set<string>();
   const uniqueUsers: UserAccount[] = [];
 
   (store.USERS || []).forEach((u) => {
+    const rawEmpId = String(u.idPegawai || '').trim();
+    if (LEGACY_DUMMY_IDS.has(rawEmpId) || isLegacyDummyName(u.namaPengguna)) {
+      return;
+    }
+    if (hasRealEmployees && rawEmpId === BOOTSTRAP_ADMIN_ID) {
+      return;
+    }
+
     const personKey =
-      String(u.idPegawai || '').trim().toLowerCase() ||
+      rawEmpId.toLowerCase() ||
       String(u.email || '').trim().toLowerCase() ||
       String(u.namaPengguna || '').trim().toLowerCase();
 
     if (personKey && seenPersonKeys.has(personKey)) {
-      return; // Lewati duplikat akun untuk pegawai yang sama
+      return;
     }
     if (personKey) seenPersonKeys.add(personKey);
 
@@ -610,8 +515,11 @@ export const ensureEmployeeUserSync = (
 
 const createInitialStore = (): FullDatabaseStore => {
   const ts = nowStr();
-  const bootstrapEmployees = getDefaultFiveRoleEmployees(ts);
-  const bootstrapUsers = getDefaultFiveRoleUsers(ts);
+  const bootstrapEmployees = getDefaultFallbackAdminEmployees(ts);
+  const bootstrapUsers = getDefaultFallbackAdminUsers(ts);
+  const envGasUrl =
+    (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_GAS_WEB_APP_URL) ||
+    DEFAULT_GAS_WEB_APP_URL;
 
   return {
     status: {
@@ -621,8 +529,8 @@ const createInitialStore = (): FullDatabaseStore => {
       docFolderId: 'BELUM_DIKONFIGURASI_PADA_SCRIPT_PROPERTIES',
       signatureFolderId: 'BELUM_DIKONFIGURASI_PADA_SCRIPT_PROPERTIES',
       pdfArchiveFolderId: ARSIP_IZIN_ISO_FOLDER_ID,
-      gasWebAppUrl: '',
-      connectionMode: 'LOCAL_FALLBACK',
+      gasWebAppUrl: String(envGasUrl || DEFAULT_GAS_WEB_APP_URL).trim(),
+      connectionMode: 'GAS_CLOUD',
       sheetsCreated: [...SHEET_NAMES],
       lastSetupTime: ts,
     },
@@ -769,6 +677,13 @@ export const loadDatabase = (): FullDatabaseStore => {
     if (!parsed.ARSIP_DOKUMEN) parsed.ARSIP_DOKUMEN = [];
     if (!parsed.LOG_AKTIVITAS) parsed.LOG_AKTIVITAS = [];
     if (!parsed.PENGATURAN) parsed.PENGATURAN = [...INITIAL_SETTINGS];
+    if (!parsed.status) {
+      parsed.status = createInitialStore().status;
+    }
+    if (!parsed.status.gasWebAppUrl || !parsed.status.gasWebAppUrl.startsWith('https://script.google.com/')) {
+      parsed.status.gasWebAppUrl = DEFAULT_GAS_WEB_APP_URL;
+      parsed.status.connectionMode = 'GAS_CLOUD';
+    }
 
     parsed.PERMOHONAN = hydrateRequestsWithApprovals(parsed.PERMOHONAN, parsed.PERSETUJUAN);
     deduplicateStoreRecords(parsed);
@@ -870,92 +785,47 @@ export const mergeLeaveRequests = (
   );
 };
 
-const BOOTSTRAP_SEED_IDS = new Set([
-  '20261110001',
-  '19950101002',
-  '19850202003',
-  '19800303004',
-  '19750505005',
-]);
-
 export const isBootstrapOnlyStore = (store?: FullDatabaseStore | null): boolean => {
   if (!store) return true;
   const emps = Array.isArray(store.MASTER_PEGAWAI) ? store.MASTER_PEGAWAI : [];
   const reqs = Array.isArray(store.PERMOHONAN) ? store.PERMOHONAN : [];
   if (reqs.length > 0) return false;
   if (emps.length === 0) return true;
-  if (emps.length > BOOTSTRAP_SEED_IDS.size) return false;
-  return emps.every((e) =>
-    BOOTSTRAP_SEED_IDS.has(String(e?.idPegawai || e?.nip || '').trim())
-  );
+  return emps.every((e) => {
+    const id = String(e?.idPegawai || e?.nip || '').trim();
+    return id === BOOTSTRAP_ADMIN_ID || LEGACY_DUMMY_IDS.has(id) || isLegacyDummyName(e?.namaLengkap);
+  });
 };
 
-export interface SupabaseBackendStatus {
+export interface ServerGasStatus {
   ok: boolean;
-  configured: boolean;
-  connected: boolean;
-  employeeCount?: number;
-  requestCount?: number;
+  envConfigured: boolean;
+  hasGasUrl: boolean;
+  employeeCount: number;
+  requestCount: number;
   message: string;
 }
 
-export const checkSupabaseBackendStatus = async (): Promise<SupabaseBackendStatus> => {
+export const checkServerGasStatus = async (): Promise<ServerGasStatus> => {
   try {
-    const res = await fetch('/api/supabase/status', { cache: 'no-store' });
+    const res = await fetch('/api/gas/status', { cache: 'no-store' });
     const json = await res.json();
     return {
       ok: Boolean(json?.ok),
-      configured: Boolean(json?.configured),
-      connected: Boolean(json?.connected),
-      employeeCount: typeof json?.employeeCount === 'number' ? json.employeeCount : undefined,
-      requestCount: typeof json?.requestCount === 'number' ? json.requestCount : undefined,
-      message: String(json?.message || 'Status Supabase tidak diketahui.'),
+      envConfigured: Boolean(json?.envConfigured),
+      hasGasUrl: Boolean(json?.hasGasUrl),
+      employeeCount: Number(json?.employeeCount || 0),
+      requestCount: Number(json?.requestCount || 0),
+      message: String(json?.message || 'Status koneksi server belum diketahui.'),
     };
   } catch {
     return {
       ok: false,
-      configured: false,
-      connected: false,
-      message: 'Tidak dapat menghubungi endpoint /api/supabase/status.',
-    };
-  }
-};
-
-export const pushStoreToSupabase = async (
-  store: FullDatabaseStore
-): Promise<{ ok: boolean; source?: string; message: string; store?: FullDatabaseStore }> => {
-  try {
-    const res = await fetch('/api/store', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        store,
-        replaceAll: true,
-        replaceEmployees: true,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok || !json?.ok) {
-      return {
-        ok: false,
-        message: json?.error || 'Gagal mendorong data ke Supabase.',
-      };
-    }
-    const next = (json.store as FullDatabaseStore) || store;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    return {
-      ok: true,
-      source: json.source,
-      store: next,
-      message:
-        json.source === 'supabase'
-          ? `Seluruh data berhasil disinkronkan permanen ke Supabase PostgreSQL (${next.MASTER_PEGAWAI.length} Pegawai, ${next.PERMOHONAN.length} Permohonan).`
-          : 'Tersimpan di server lokal (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum diisi di Vercel/server).',
-    };
-  } catch {
-    return {
-      ok: false,
-      message: 'Gagal terhubung ke server /api/store saat migrasi ke Supabase.',
+      envConfigured: false,
+      hasGasUrl: false,
+      employeeCount: 0,
+      requestCount: 0,
+      message: 'Tidak dapat menghubungi endpoint /api/gas/status.',
     };
   }
 };
@@ -998,13 +868,15 @@ export const saveDatabase = (
 };
 
 /**
- * Menarik & menggabungkan data terbaru dari Backend Database (Supabase PostgreSQL / /api/store)
- * agar ketika Pegawai, Atasan Langsung, Mudir, atau Admin SDM membuka aplikasi dari HP/browser baru,
- * seluruh daftar pegawai, surat, dan tanda tangan terupdate langsung tersedia tanpa hilang.
+ * Menarik & menggabungkan data terbaru dari Server (/api/store yang otomatis menarik dari Google Spreadsheet via GAS_WEB_APP_URL)
+ * sehingga ketika pegawai membuka aplikasi dari HP baru, seluruh daftar pegawai asli & surat langsung tampil tanpa akun contoh.
  */
-export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> => {
+export const syncFromServerStore = async (
+  forceRefresh = false
+): Promise<FullDatabaseStore | null> => {
   try {
-    const res = await fetch('/api/store', { cache: 'no-store' });
+    const url = forceRefresh ? '/api/store?refresh=1' : '/api/store';
+    const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) return null;
     const json = await res.json();
     const remote = json?.store as FullDatabaseStore | null;
@@ -1012,7 +884,6 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
     const local = loadDatabase();
 
     if (!remote || typeof remote !== 'object') {
-      // Jika database Supabase/server masih kosong namun browser ini punya data pegawai/surat asli, dorong sekali ke server
       if (!isBootstrapOnlyStore(local)) {
         fetch('/api/store', {
           method: 'POST',
@@ -1024,7 +895,7 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
     }
 
     const remoteIsReal =
-      source === 'supabase' ||
+      source === 'gas_server_bridge' ||
       (!isBootstrapOnlyStore(remote) &&
         Array.isArray(remote.MASTER_PEGAWAI) &&
         remote.MASTER_PEGAWAI.length > 0);
@@ -1083,16 +954,18 @@ export const syncFromServerStore = async (): Promise<FullDatabaseStore | null> =
           ? remote.USERS
           : local.USERS;
 
+    const resolvedGasUrl =
+      remote.status?.gasWebAppUrl || local.status?.gasWebAppUrl || DEFAULT_GAS_WEB_APP_URL;
+
     const nextStore: FullDatabaseStore = {
       ...local,
       status: {
         ...local.status,
         ...(remote.status || {}),
-        connectionMode:
-          source === 'supabase'
-            ? 'SUPABASE_CLOUD'
-            : remote.status?.connectionMode || local.status.connectionMode,
-        gasWebAppUrl: local.status?.gasWebAppUrl || remote.status?.gasWebAppUrl || '',
+        gasWebAppUrl: resolvedGasUrl,
+        connectionMode: resolvedGasUrl.startsWith('https://script.google.com/')
+          ? 'GAS_CLOUD'
+          : local.status.connectionMode,
       },
       MASTER_PEGAWAI: nextEmployees,
       USERS: nextUsers,
@@ -1408,8 +1281,7 @@ export const syncPullFromGasSpreadsheet = async (
         ...current.status,
         isInitialized: true,
         gasWebAppUrl: cleanUrl,
-        connectionMode:
-          current.status.connectionMode === 'SUPABASE_CLOUD' ? 'SUPABASE_CLOUD' : 'GAS_CLOUD',
+        connectionMode: 'GAS_CLOUD',
         spreadsheetId: data.spreadsheetId || current.status.spreadsheetId,
         spreadsheetName: data.spreadsheetName || current.status.spreadsheetName,
         lastSetupTime: ts,

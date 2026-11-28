@@ -1,5 +1,8 @@
 import { LeavePolicy, SystemSetting } from '../types';
 
+export const DEFAULT_GAS_WEB_APP_URL =
+  'https://script.google.com/macros/s/AKfycbzL3bshuwagfk7r5NCEjgC4xXHQwW6bqCQjWl13VAcEVF8tPiqyuzx6N7ooz5ClJQvk7w/exec';
+
 /**
  * Data Ketentuan Izin/Cuti resmi dari dokumen:
  * Ketentuan_Izin_Cuti_Pegawai.xlsx (Sheet: Ketentuan Izin Cuti)

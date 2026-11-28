@@ -107,15 +107,11 @@ function setupDatabase() {
     }
   });
 
-  // Isi 5 Akun Role Awal di Sheet USERS jika masih kosong
+  // Isi Akun Admin SDM awal di Sheet USERS hanya jika sheet masih benar-benar kosong
   var userSheet = ss.getSheetByName('USERS');
   if (userSheet && userSheet.getLastRow() <= 1) {
     var defaultUsers = [
-      ['USR-001', 'ADM-SDM-01', 'Staf SDM & Penjaminan Mutu', 'stafsdm.alandalus@gmail.com', '10112026', 'ADMIN SDM', 'Kantor Pusat Al-Andalus', '-', '-', 'Aktif', now, now],
-      ['USR-002', 'PEG-001', 'Akun Role Pegawai (Pemohon)', 'pegawai@alandalus.sch.id', '01011995', 'PEGAWAI', 'Unit Putra', 'ATASAN-01', 'MUDIR-01', 'Aktif', now, now],
-      ['USR-003', 'ATASAN-01', 'Akun Role Atasan Langsung', 'atasan@alandalus.sch.id', '02021985', 'ATASAN LANGSUNG', 'Unit Putra', 'MUDIR-01', 'MUDIR-01', 'Aktif', now, now],
-      ['USR-004', 'MUDIR-01', 'Akun Role Mudir Unit', 'mudir@alandalus.sch.id', '03031980', 'MUDIR UNIT', 'Unit Putra', '-', '-', 'Aktif', now, now],
-      ['USR-005', 'SUP-ADM-01', 'Super Administrator Sistem', 'superadmin@alandalus.sch.id', '05051975', 'SUPER ADMIN', 'Direktorat Pesantren', '-', '-', 'Aktif', now, now]
+      ['USR-001', 'ADM-SDM-01', 'Staf SDM & Penjaminan Mutu', 'stafsdm.alandalus@gmail.com', '10112026', 'ADMIN SDM', 'Kantor Pusat Al-Andalus', '-', '-', 'Aktif', now, now]
     ];
     userSheet.getRange(2, 1, defaultUsers.length, defaultUsers[0].length).setValues(defaultUsers);
   }

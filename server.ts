@@ -4,25 +4,16 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import {
-  checkSupabaseHealth,
+  checkServerGasHealth,
+  isSafeGasUrl,
   loadStoreFromBackend,
   saveStoreToBackend,
-} from './src/server/supabaseStore.ts';
+} from './src/server/sharedStore.ts';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-function isSafeGasUrl(rawUrl: unknown): rawUrl is string {
-  if (typeof rawUrl !== 'string') return false;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    return parsed.protocol === 'https:' && parsed.hostname === 'script.google.com';
-  } catch {
-    return false;
-  }
-}
 
 export interface WhatsAppDispatchRecord {
   id: string;
@@ -192,32 +183,36 @@ async function startServer() {
 
   app.use(express.json({ limit: '15mb' }));
 
-  // Endpoint 0A: Cek status koneksi Supabase PostgreSQL
-  app.get('/api/supabase/status', async (_req: Request, res: Response) => {
+  // Endpoint 0A: Cek status koneksi GAS_WEB_APP_URL di sisi server
+  app.get('/api/gas/status', async (_req: Request, res: Response) => {
     try {
-      const health = await checkSupabaseHealth();
+      const health = await checkServerGasHealth();
       res.json({ ok: true, ...health });
     } catch {
       res.status(500).json({
         ok: false,
-        configured: false,
-        connected: false,
-        message: 'Gagal memeriksa status koneksi Supabase.',
+        envConfigured: false,
+        hasGasUrl: false,
+        employeeCount: 0,
+        requestCount: 0,
+        message: 'Gagal memeriksa status koneksi Google Spreadsheet di server.',
       });
     }
   });
 
-  // Endpoint 0B: Shared Database Store (Supabase PostgreSQL sebagai database utama permanen)
-  app.get('/api/store', async (_req: Request, res: Response) => {
+  // Endpoint 0B: Shared Database Store (otomatis menarik dari Google Spreadsheet via GAS_WEB_APP_URL saat cold-start)
+  app.get('/api/store', async (req: Request, res: Response) => {
     try {
-      const { store, source } = await loadStoreFromBackend();
+      const forceRefresh = req.query.refresh === '1' || req.query.force === '1';
+      const { store, source, envGasConfigured } = await loadStoreFromBackend({ forceRefresh });
       res.json({
         ok: true,
         store,
         source,
+        envGasConfigured,
       });
     } catch {
-      res.status(500).json({ ok: false, error: 'Gagal memuat data dari server database.' });
+      res.status(500).json({ ok: false, error: 'Gagal memuat data dari server.' });
     }
   });
 
@@ -244,7 +239,7 @@ async function startServer() {
       });
     } catch (err) {
       console.error('POST /api/store failed:', err);
-      res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke database.' });
+      res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke server.' });
     }
   });
 
