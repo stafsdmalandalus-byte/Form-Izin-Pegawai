@@ -223,7 +223,9 @@ export function App() {
     saveDatabase(store, { skipCloudPush: true, skipServerPush: true });
   }, [store]);
 
-  // Fungsi sinkronisasi terpusat: menarik daftar pegawai, surat & TTD terbaru dari Supabase (/api/store) dan Google Spreadsheet
+  // Fungsi sinkronisasi terpusat (Dual-Mode):
+  // - Jika Supabase aktif: selalu baca cepat dari Supabase (Google Sheets tetap menerima auto-push tiap perubahan & bisa ditarik manual oleh Admin SDM)
+  // - Jika Supabase belum aktif: fallback tarik dari Google Spreadsheet via GAS
   const refreshLatestData = React.useCallback(async () => {
     setIsSyncingData(true);
     try {
@@ -232,8 +234,9 @@ export function App() {
         setStore(serverMerged);
       }
       const latestLocal = serverMerged || loadDatabase();
+      const isSupabaseActive = latestLocal.status?.connectionMode === 'SUPABASE_CLOUD';
       const gasUrl = latestLocal.status?.gasWebAppUrl;
-      if (gasUrl && gasUrl.startsWith('https://script.google.com/')) {
+      if (!isSupabaseActive && gasUrl && gasUrl.startsWith('https://script.google.com/')) {
         const res = await syncPullFromGasSpreadsheet(gasUrl);
         if (res.ok) {
           setStore(res.store);

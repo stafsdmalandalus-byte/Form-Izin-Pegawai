@@ -1408,7 +1408,8 @@ export const syncPullFromGasSpreadsheet = async (
         ...current.status,
         isInitialized: true,
         gasWebAppUrl: cleanUrl,
-        connectionMode: 'GAS_CLOUD',
+        connectionMode:
+          current.status.connectionMode === 'SUPABASE_CLOUD' ? 'SUPABASE_CLOUD' : 'GAS_CLOUD',
         spreadsheetId: data.spreadsheetId || current.status.spreadsheetId,
         spreadsheetName: data.spreadsheetName || current.status.spreadsheetName,
         lastSetupTime: ts,

@@ -7,7 +7,7 @@ import {
   checkSupabaseHealth,
   loadStoreFromBackend,
   saveStoreToBackend,
-} from './src/server/supabaseStore';
+} from './src/server/supabaseStore.ts';
 
 dotenv.config();
 

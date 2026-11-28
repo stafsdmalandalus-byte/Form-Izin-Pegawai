@@ -4,7 +4,7 @@ import {
   checkSupabaseHealth,
   loadStoreFromBackend,
   saveStoreToBackend,
-} from '../src/server/supabaseStore';
+} from '../src/server/supabaseStore.ts';
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
