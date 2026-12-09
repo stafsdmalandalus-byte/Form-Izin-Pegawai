@@ -178,7 +178,7 @@ export interface DatabaseStatus {
   signatureFolderId: string;
   pdfArchiveFolderId: string;
   gasWebAppUrl: string;
-  connectionMode: 'LOCAL_FALLBACK' | 'GAS_CLOUD';
+  connectionMode: 'LOCAL_FALLBACK' | 'GAS_CLOUD' | 'FIRESTORE_HYBRID';
   sheetsCreated: string[];
   lastSetupTime: string;
 }

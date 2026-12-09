@@ -5,6 +5,7 @@ import {
   LeaveRequest,
   UserAccount,
 } from '../types';
+import { type User } from 'firebase/auth';
 import {
   calculateEffectiveLeaveDays,
   createNotification,
@@ -18,6 +19,7 @@ import {
   saveDatabase,
   saveDatabaseAsync,
 } from '../services/databaseService';
+import { upsertLeaveRequestToFirestore } from '../services/firestoreSyncService';
 import {
   SignaturePad,
   hasValidSignature,
@@ -49,6 +51,8 @@ interface LeaveRequestFormViewProps {
   store: FullDatabaseStore;
   currentUser: UserAccount;
   editingRequest?: LeaveRequest | null;
+  firebaseUser?: User | null;
+  isFirebaseAdmin?: boolean;
   onStoreUpdate: (next: FullDatabaseStore) => void;
   onSuccessNavigate: () => void;
 }
@@ -57,6 +61,8 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   store,
   currentUser,
   editingRequest,
+  firebaseUser,
+  isFirebaseAdmin,
   onStoreUpdate,
   onSuccessNavigate,
 }) => {
@@ -311,6 +317,15 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       `Menyimpan draft permohonan ${jenisPermohonan} (${kategoriKeperluan})`
     );
 
+    if (firebaseUser) {
+      void upsertLeaveRequestToFirestore(
+        draftReq,
+        null,
+        updatedStore,
+        firebaseUser,
+        Boolean(isFirebaseAdmin)
+      );
+    }
     saveDatabase(updatedStore);
     onStoreUpdate(updatedStore);
     onSuccessNavigate();
@@ -477,14 +492,33 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
         `Mengirim permohonan ${jenisPermohonan} - ${kategoriKeperluan} (${calculatedJumlahHari})`
       );
 
-      // Tunggu penyimpanan ke Server & Google Spreadsheet selesai dulu sebelum membuka WA di HP
-      // agar tanda tangan digital Pemohon tidak pernah terputus saat tab browser berpindah ke WhatsApp.
-      const saveRes = await saveDatabaseAsync(updatedStore);
-      if (saveRes.error) {
-        setShowConfirmModal(false);
-        setSignatureHighlightError(true);
-        setErrorMsg(saveRes.error);
-        return;
+      // Jika login dengan Google (Firestore aktif): simpan instan ke Firestore (<0.2 dtk),
+      // lalu sinkronkan riwayat otomatis ke Google Spreadsheet di latar belakang!
+      let persistedFastToFirestore = false;
+      if (firebaseUser) {
+        const fsRes = await upsertLeaveRequestToFirestore(
+          submittedReq,
+          approvalEntry,
+          updatedStore,
+          firebaseUser,
+          Boolean(isFirebaseAdmin)
+        );
+        if (fsRes.ok) {
+          persistedFastToFirestore = true;
+          // Push ke /api/store & Google Spreadsheet di latar belakang agar history Spreadsheet tetap lengkap
+          saveDatabase(updatedStore);
+        }
+      }
+
+      if (!persistedFastToFirestore) {
+        // Fallback: tunggu penyimpanan ke Server & Google Spreadsheet selesai sebelum membuka WA di HP
+        const saveRes = await saveDatabaseAsync(updatedStore);
+        if (saveRes.error) {
+          setShowConfirmModal(false);
+          setSignatureHighlightError(true);
+          setErrorMsg(saveRes.error);
+          return;
+        }
       }
 
       onStoreUpdate(updatedStore);

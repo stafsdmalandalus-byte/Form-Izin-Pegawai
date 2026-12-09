@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   LeaveRequest,
   UserAccount,
@@ -8,6 +9,7 @@ import {
   getNextUniqueUserId,
   getTimestamp,
   hashPassword,
+  hydrateRequestsWithApprovals,
   loadDatabase,
   mergeLeaveRequests,
   normalizeAccountStatus,
@@ -17,6 +19,19 @@ import {
   syncFromServerStore,
   syncPullFromGasSpreadsheet,
 } from './services/databaseService';
+import {
+  auth,
+  isBootstrapAdminEmail,
+  signInWithGooglePopup,
+  signOutFirebase,
+} from './firebase';
+import {
+  checkIsFirebaseAdmin,
+  type FirestoreSyncStats,
+  loadFirestoreSnapshotForUser,
+  migrateStoreToFirestore,
+  subscribeToLiveLeaveRequests,
+} from './services/firestoreSyncService';
 import { decodeLeaveRequestFromUrl } from './utils/messageShareHelper';
 import { DashboardView } from './components/DashboardView';
 import { LeaveRequestFormView } from './components/LeaveRequestFormView';
@@ -218,6 +233,22 @@ export function App() {
   const [isSyncingData, setIsSyncingData] = useState(false);
   const [isInitialSyncDone, setIsInitialSyncDone] = useState(false);
 
+  // Firebase Auth Readiness Gate & Real-Time Firestore State
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [isFirebaseAdmin, setIsFirebaseAdmin] = useState(false);
+  const [firestoreStats, setFirestoreStats] = useState<FirestoreSyncStats | null>(null);
+  const [isGoogleLoggingIn, setIsGoogleLoggingIn] = useState(false);
+  const autoMigratedRef = React.useRef(false);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
   // Simpan ke localStorage saja saat state React berubah (write ke Supabase/server dilakukan langsung oleh aksi mutasi agar browser baru tidak pernah menimpa database dengan 5 akun bawaan)
   useEffect(() => {
     saveDatabase(store, { skipCloudPush: true, skipServerPush: true });
@@ -264,15 +295,90 @@ export function App() {
     }
   }, [store.USERS, currentUser, deepLinkReqId]);
 
-  // Tarik otomatis saat aplikasi dibuka, saat tab kembali fokus, dan berkala tiap 25 detik agar daftar pegawai, surat & TTD selalu terupdate
+  const syncFirestoreSnapshot = React.useCallback(
+    async (user: User, adminFlag: boolean, baseStore?: FullDatabaseStore) => {
+      try {
+        const snapshotBase = baseStore || loadDatabase();
+        const { store: mergedStore, stats } = await loadFirestoreSnapshotForUser(
+          user,
+          adminFlag,
+          snapshotBase
+        );
+        setStore(mergedStore);
+        setFirestoreStats(stats);
+
+        // Jika Admin SDM login Google pertama kali & koleksi Firestore masih kosong, migrasi otomatis 1 kali
+        if (adminFlag && stats.needsMigration && !autoMigratedRef.current) {
+          autoMigratedRef.current = true;
+          const migRes = await migrateStoreToFirestore(mergedStore, user);
+          if (migRes.ok) {
+            const refreshed = await loadFirestoreSnapshotForUser(user, adminFlag, mergedStore);
+            setStore(refreshed.store);
+            setFirestoreStats(refreshed.stats);
+          }
+        }
+      } catch (err) {
+        console.warn('Firestore snapshot load notice:', err);
+      }
+    },
+    []
+  );
+
+  // Jalankan sinkronisasi & real-time listener Firestore HANYA setelah Auth Readiness Gate siap
+  useEffect(() => {
+    if (!authReady) return;
+    if (!firebaseUser) {
+      setIsFirebaseAdmin(false);
+      setFirestoreStats(null);
+      return;
+    }
+
+    let cancelled = false;
+    let unsubLive: (() => void) | null = null;
+
+    (async () => {
+      const adminFlag = await checkIsFirebaseAdmin(firebaseUser);
+      if (cancelled) return;
+      setIsFirebaseAdmin(adminFlag);
+      await syncFirestoreSnapshot(firebaseUser, adminFlag);
+      if (cancelled) return;
+
+      unsubLive = subscribeToLiveLeaveRequests(firebaseUser, adminFlag, (liveRequests) => {
+        if (cancelled) return;
+        setStore((prev) => {
+          const mergedReqs = hydrateRequestsWithApprovals(
+            mergeLeaveRequests(prev.PERMOHONAN, liveRequests),
+            prev.PERSETUJUAN
+          );
+          return {
+            ...prev,
+            status: {
+              ...prev.status,
+              connectionMode: 'FIRESTORE_HYBRID',
+            },
+            PERMOHONAN: mergedReqs,
+          };
+        });
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+      if (unsubLive) unsubLive();
+    };
+  }, [authReady, firebaseUser, syncFirestoreSnapshot]);
+
+  // Tarik otomatis saat aplikasi dibuka; jika Firestore live sudah aktif, tidak perlu polling 25 detik
   useEffect(() => {
     refreshLatestData();
     const handleFocus = () => {
-      refreshLatestData();
+      if (!firebaseUser) {
+        refreshLatestData();
+      }
     };
     window.addEventListener('focus', handleFocus);
     const pollInterval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !firebaseUser) {
         refreshLatestData();
       }
     }, 25000);
@@ -280,7 +386,7 @@ export function App() {
       window.removeEventListener('focus', handleFocus);
       clearInterval(pollInterval);
     };
-  }, [refreshLatestData]);
+  }, [refreshLatestData, firebaseUser]);
 
   // Pencarian langsung (live autocomplete) dari Daftar Pegawai (MASTER_PEGAWAI)
   const matchingEmployees = useMemo(() => {
@@ -580,6 +686,130 @@ export function App() {
     }
   };
 
+  // Login Cepat 1-Klik dengan Akun Google (mengaktifkan mode Real-Time Firebase Firestore)
+  const handleGoogleSignIn = async (connectOnlyForCurrentSession = false) => {
+    setLoginError(null);
+    setIsGoogleLoggingIn(true);
+    try {
+      const gUser = await signInWithGooglePopup();
+      const gEmail = String(gUser.email || '').trim().toLowerCase();
+      if (!gEmail || !gUser.emailVerified) {
+        await signOutFirebase().catch(() => {});
+        setLoginError('Akun Google belum terverifikasi. Gunakan email Google aktif Anda.');
+        return;
+      }
+
+      if (connectOnlyForCurrentSession && currentUser) {
+        const adminFlag = await checkIsFirebaseAdmin(gUser);
+        setIsFirebaseAdmin(adminFlag);
+        await syncFirestoreSnapshot(gUser, adminFlag, store);
+        return;
+      }
+
+      let activeStore = store;
+      if (activeStore.MASTER_PEGAWAI.length <= 1) {
+        const pulled = await syncFromServerStore(true);
+        if (pulled) {
+          activeStore = pulled;
+          setStore(pulled);
+        }
+      }
+
+      const matchedEmp = activeStore.MASTER_PEGAWAI.find(
+        (e) => String(e.email || '').trim().toLowerCase() === gEmail
+      );
+      const matchedUser = activeStore.USERS.find(
+        (u) =>
+          String(u.email || '').trim().toLowerCase() === gEmail ||
+          (matchedEmp && u.idPegawai === matchedEmp.idPegawai)
+      );
+
+      const isBootstrapAdmin = isBootstrapAdminEmail(gEmail);
+
+      if (!matchedEmp && !matchedUser && !isBootstrapAdmin) {
+        await signOutFirebase().catch(() => {});
+        setLoginError(
+          `Email Google "${gEmail}" belum terdaftar di Data Pegawai Pesantren Al-Andalus. Gunakan login Nama & Tanggal Lahir atau hubungi Admin SDM.`
+        );
+        return;
+      }
+
+      if (matchedEmp && normalizeAccountStatus(matchedEmp.statusAktif) !== 'Aktif') {
+        await signOutFirebase().catch(() => {});
+        setLoginError('Status kepegawaian Anda Nonaktif. Silakan hubungi bagian SDM.');
+        return;
+      }
+
+      const ts = getTimestamp();
+      const updatedStore = { ...activeStore };
+      let activeUserAccount: UserAccount;
+
+      if (matchedUser) {
+        activeUserAccount = {
+          ...matchedUser,
+          email: gEmail,
+          namaPengguna: matchedEmp?.namaLengkap || matchedUser.namaPengguna,
+          role: isBootstrapAdmin
+            ? 'ADMIN SDM'
+            : normalizeUserRole(matchedUser.role || matchedEmp?.jabatan),
+          statusAkun: 'Aktif',
+          terakhirLogin: ts,
+        };
+        updatedStore.USERS = updatedStore.USERS.map((u) =>
+          u.userId === matchedUser.userId ? activeUserAccount : u
+        );
+      } else {
+        activeUserAccount = {
+          userId: getNextUniqueUserId(updatedStore.USERS),
+          idPegawai: matchedEmp?.idPegawai || '20261110001',
+          namaPengguna: matchedEmp?.namaLengkap || gUser.displayName || 'Staf SDM & Penjaminan Mutu',
+          email: gEmail,
+          role: isBootstrapAdmin ? 'ADMIN SDM' : normalizeUserRole(matchedEmp?.jabatan),
+          unit: matchedEmp?.unit || 'Kantor Pusat Al-Andalus',
+          idAtasan: matchedEmp?.idAtasanLangsung || '-',
+          idMudir: matchedEmp?.idMudirUnit || '-',
+          statusAkun: 'Aktif',
+          tanggalDibuat: ts,
+          terakhirLogin: ts,
+        };
+        updatedStore.USERS = [...updatedStore.USERS, activeUserAccount];
+      }
+
+      recordActivity(
+        updatedStore,
+        activeUserAccount,
+        'LOGIN_GOOGLE_FIRESTORE',
+        'AUTH',
+        activeUserAccount.idPegawai,
+        `Pegawai ${activeUserAccount.namaPengguna} (${activeUserAccount.role}) masuk dengan Google (Real-Time Firestore).`
+      );
+
+      saveDatabase(updatedStore, { skipCloudPush: true });
+      setStore(updatedStore);
+      const normRole = normalizeUserRole(activeUserAccount.role);
+      const isAdmin = normRole === 'ADMIN SDM' || normRole === 'SUPER ADMIN' || isBootstrapAdmin;
+      setCurrentUser({ ...activeUserAccount, role: normRole });
+      setIsAdminSdmSession(isAdmin);
+      saveUserSession(activeUserAccount, isAdmin);
+
+      if (deepLinkReqId) {
+        setActiveMenu('persetujuan');
+      } else {
+        setActiveMenu('dashboard');
+      }
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      setLoginError(
+        'Gagal masuk dengan Google. Pastikan pop-up browser diizinkan atau gunakan login Nama & Tanggal Lahir.'
+      );
+    } finally {
+      setIsGoogleLoggingIn(false);
+    }
+  };
+
   // Ubah Password Mandiri oleh Pegawai (Langsung tersinkron ke sheet USERS & MASTER_PEGAWAI di Google Spreadsheet)
   const handleSaveMyNewPassword = (e: React.FormEvent) => {
     e.preventDefault();
@@ -805,6 +1035,51 @@ export function App() {
                   </button>
                 </div>
               )}
+
+              {/* Tombol Masuk Cepat 1-Klik dengan Google (Real-Time Firestore) */}
+              <button
+                type="button"
+                disabled={isGoogleLoggingIn || isLoggingIn}
+                onClick={() => void handleGoogleSignIn(false)}
+                className="w-full min-h-[46px] py-2.5 px-4 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
+              >
+                {isGoogleLoggingIn ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                    <span>Menghubungkan Google...</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                      />
+                    </svg>
+                    <span>Masuk Cepat dengan Google</span>
+                  </>
+                )}
+              </button>
+
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-grow border-t border-slate-200" />
+                <span className="shrink mx-3 text-[11px] text-slate-400">
+                  atau Nama &amp; Tanggal Lahir
+                </span>
+                <div className="flex-grow border-t border-slate-200" />
+              </div>
 
               {/* Input Nama Pegawai */}
               <div className="relative">
@@ -1048,6 +1323,9 @@ export function App() {
     saveUserSession(null, false);
     setIsAdminSdmSession(false);
     setCurrentUser(null);
+    if (firebaseUser) {
+      void signOutFirebase().catch(() => {});
+    }
   };
 
   // Menu Navigasi Minimalis (1 Baris Bersih)
@@ -1109,7 +1387,7 @@ export function App() {
     },
     {
       id: 'database_backend',
-      label: 'Google Sheets',
+      label: 'Database & Sheets',
       icon: <Database className="w-4 h-4" />,
       roles: ['ADMIN SDM', 'SUPER ADMIN'],
     },
@@ -1346,6 +1624,8 @@ export function App() {
               store={store}
               currentUser={currentUser}
               editingRequest={editingRequest}
+              firebaseUser={firebaseUser}
+              isFirebaseAdmin={isFirebaseAdmin}
               onStoreUpdate={setStore}
               onSuccessNavigate={() => {
                 setEditingRequest(null);
@@ -1358,6 +1638,8 @@ export function App() {
             <ApprovalWorkflowView
               store={store}
               currentUser={currentUser}
+              firebaseUser={firebaseUser}
+              isFirebaseAdmin={isFirebaseAdmin}
               onStoreUpdate={setStore}
               onPreviewOfficialPdf={(req) => setPreviewPdfRequest(req)}
               onEditRevisionRequest={(req) => {
@@ -1479,6 +1761,15 @@ export function App() {
             <SystemDatabaseBackendView
               store={store}
               currentUser={currentUser}
+              firebaseUser={firebaseUser}
+              isFirebaseAdmin={isFirebaseAdmin}
+              firestoreStats={firestoreStats}
+              onConnectGoogle={() => handleGoogleSignIn(true)}
+              onFirestoreMigrated={async () => {
+                if (firebaseUser) {
+                  await syncFirestoreSnapshot(firebaseUser, isFirebaseAdmin);
+                }
+              }}
               onStoreUpdate={setStore}
             />
           )}

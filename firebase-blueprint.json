@@ -1,0 +1,598 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted Admin SDM / Super Admin authorization record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "namaLengkap": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN SDM", "SUPER ADMIN"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "namaLengkap", "role", "createdAt"]
+    },
+    "EmployeeDirectoryEntry": {
+      "title": "EmployeeDirectoryEntry",
+      "description": "Non-PII directory record for Pesantren Al-Andalus staff (no email, phone, or birth date).",
+      "type": "object",
+      "properties": {
+        "idPegawai": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaLengkap": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "bidang": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "bagian": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "jabatan": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "idAtasanLangsung": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "idMudirUnit": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "statusAktif": {
+          "type": "string",
+          "enum": ["Aktif", "Nonaktif"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "idPegawai",
+        "namaLengkap",
+        "bidang",
+        "bagian",
+        "jabatan",
+        "unit",
+        "idAtasanLangsung",
+        "idMudirUnit",
+        "statusAktif",
+        "updatedAt"
+      ]
+    },
+    "EmployeePrivateProfile": {
+      "title": "EmployeePrivateProfile",
+      "description": "Isolated PII profile for a staff member (NIP, email, phone, role). Readable only by owner or Admin SDM.",
+      "type": "object",
+      "properties": {
+        "idPegawai": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nip": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "nomorTelepon": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "jenisKelamin": {
+          "type": "string",
+          "enum": ["Laki-Laki", "Perempuan"]
+        },
+        "statusKepegawaian": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["PEGAWAI", "ATASAN LANGSUNG", "MUDIR UNIT", "ADMIN SDM", "SUPER ADMIN"]
+        },
+        "statusAkun": {
+          "type": "string",
+          "enum": ["Aktif", "Nonaktif"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "idPegawai",
+        "nip",
+        "email",
+        "nomorTelepon",
+        "jenisKelamin",
+        "statusKepegawaian",
+        "role",
+        "statusAkun",
+        "ownerUid",
+        "updatedAt"
+      ]
+    },
+    "LeavePolicy": {
+      "title": "LeavePolicy",
+      "description": "Official Pesantren Al-Andalus leave and permission policy item.",
+      "type": "object",
+      "properties": {
+        "idKategori": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaKeperluan": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "durasi": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "minimalPengajuan": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "keterangan": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "statusAktif": {
+          "type": "string",
+          "enum": ["Aktif", "Nonaktif"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "idKategori",
+        "namaKeperluan",
+        "durasi",
+        "minimalPengajuan",
+        "keterangan",
+        "statusAktif",
+        "updatedAt"
+      ]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Staff leave/permission request with enforced Pemohon, Atasan, and Mudir digital signatures.",
+      "type": "object",
+      "properties": {
+        "idPermohonan": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nomorPermohonan": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "applicantEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "supervisorEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "mudirEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "idPegawai": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "namaPegawai": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "nip": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "bidang": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "bagian": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "jabatan": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "jenisPermohonan": {
+          "type": "string",
+          "enum": ["Izin", "Cuti", "Izin Kondisional/Khusus"]
+        },
+        "kategoriKeperluan": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "tanggalMulai": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "tanggalSelesai": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "jumlahHari": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "alasan": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "keteranganTambahan": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "lampiran": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "tanggalPengajuan": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "statusPermohonan": {
+          "type": "string",
+          "enum": [
+            "DRAFT",
+            "MENUNGGU PERSETUJUAN ATASAN",
+            "PERLU REVISI ATASAN",
+            "DITOLAK ATASAN",
+            "MENUNGGU PERSETUJUAN MUDIR",
+            "PERLU REVISI MUDIR",
+            "DITOLAK MUDIR",
+            "DISETUJUI",
+            "DIARSIPKAN"
+          ]
+        },
+        "statusAtasan": {
+          "type": "string",
+          "enum": ["BELUM DIPROSES", "MENUNGGU", "DISETUJUI", "DITOLAK", "REVISI"]
+        },
+        "statusMudir": {
+          "type": "string",
+          "enum": ["BELUM DIPROSES", "MENUNGGU", "DISETUJUI", "DITOLAK", "REVISI"]
+        },
+        "catatanAtasan": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "catatanMudir": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "catatanSdm": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "urlPdf": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tanggalDisetujui": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tanggalDiarsipkan": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ttdPemohonUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "waktuTtdPemohon": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ttdAtasanUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "namaAtasan": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "waktuTtdAtasan": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ttdMudirUrl": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "namaMudir": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "waktuTtdMudir": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "idPegawaiPengganti": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "namaPegawaiPengganti": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "noWaPegawaiPengganti": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "catatanDelegasiTugas": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "idPermohonan",
+        "nomorPermohonan",
+        "ownerUid",
+        "applicantEmail",
+        "supervisorEmail",
+        "mudirEmail",
+        "idPegawai",
+        "namaPegawai",
+        "nip",
+        "bidang",
+        "bagian",
+        "jabatan",
+        "unit",
+        "jenisPermohonan",
+        "kategoriKeperluan",
+        "tanggalMulai",
+        "tanggalSelesai",
+        "jumlahHari",
+        "alasan",
+        "keteranganTambahan",
+        "lampiran",
+        "tanggalPengajuan",
+        "statusPermohonan",
+        "statusAtasan",
+        "statusMudir",
+        "catatanAtasan",
+        "catatanMudir",
+        "catatanSdm",
+        "urlPdf",
+        "tanggalDisetujui",
+        "tanggalDiarsipkan",
+        "ttdPemohonUrl",
+        "waktuTtdPemohon",
+        "ttdAtasanUrl",
+        "namaAtasan",
+        "waktuTtdAtasan",
+        "ttdMudirUrl",
+        "namaMudir",
+        "waktuTtdMudir",
+        "idPegawaiPengganti",
+        "namaPegawaiPengganti",
+        "noWaPegawaiPengganti",
+        "catatanDelegasiTugas",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ApprovalEntry": {
+      "title": "ApprovalEntry",
+      "description": "Subcollection audit log of a signature or approval decision belonging to a parent LeaveRequest.",
+      "type": "object",
+      "properties": {
+        "idPersetujuan": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "idPermohonan": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "namaPenyetuju": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "emailPenyetuju": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "rolePenyetuju": {
+          "type": "string",
+          "enum": ["PEGAWAI", "ATASAN LANGSUNG", "MUDIR UNIT", "ADMIN SDM", "SUPER ADMIN"]
+        },
+        "keputusan": {
+          "type": "string",
+          "enum": ["PENGAJUAN", "SETUJUI", "TOLAK", "MINTA REVISI"]
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "urlTandaTangan": {
+          "type": "string",
+          "maxLength": 55000
+        },
+        "waktuPersetujuan": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "idPersetujuan",
+        "idPermohonan",
+        "actorUid",
+        "namaPenyetuju",
+        "emailPenyetuju",
+        "rolePenyetuju",
+        "keputusan",
+        "catatan",
+        "urlTandaTangan",
+        "waktuPersetujuan",
+        "createdAt"
+      ]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "In-app notification scoped strictly to its recipient or Admin SDM.",
+      "type": "object",
+      "properties": {
+        "idNotifikasi": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recipientEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "judul": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "pesan": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "statusDibaca": {
+          "type": "string",
+          "enum": ["BELUM DIBACA", "SUDAH DIBACA"]
+        },
+        "idPermohonanTerkait": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "waktuKirim": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "idNotifikasi",
+        "userId",
+        "recipientEmail",
+        "judul",
+        "pesan",
+        "statusDibaca",
+        "idPermohonanTerkait",
+        "waktuKirim",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted Admin SDM UID allowlist managed by bootstrap admin."
+    },
+    "/employee_directory/{empId}": {
+      "schema": { "$ref": "#/entities/EmployeeDirectoryEntry" },
+      "description": "Non-PII active staff directory for fast dropdowns and organizational routing."
+    },
+    "/employees_private/{empId}": {
+      "schema": { "$ref": "#/entities/EmployeePrivateProfile" },
+      "description": "Isolated PII profile (email, phone, NIP, role) restricted to owner and Admin SDM."
+    },
+    "/leave_policies/{policyId}": {
+      "schema": { "$ref": "#/entities/LeavePolicy" },
+      "description": "Official leave & permission policies."
+    },
+    "/leave_requests/{reqId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Leave requests with strict signature validation and action-based workflow transitions."
+    },
+    "/leave_requests/{reqId}/approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/ApprovalEntry" },
+      "description": "Approval and signature trail subcollection gated by parent leave_requests document."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped notifications."
+    }
+  }
+}

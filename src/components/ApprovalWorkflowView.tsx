@@ -5,6 +5,7 @@ import {
   LeaveRequest,
   UserAccount,
 } from '../types';
+import { type User } from 'firebase/auth';
 import {
   ARSIP_IZIN_ISO_FOLDER_NAME,
   ARSIP_IZIN_ISO_FOLDER_URL,
@@ -22,6 +23,11 @@ import {
   uploadPdfToGasDriveFolder,
   validatePermission,
 } from '../services/databaseService';
+import {
+  saveAdminArchiveToFirestore,
+  saveMudirDecisionToFirestore,
+  saveSupervisorDecisionToFirestore,
+} from '../services/firestoreSyncService';
 import {
   SignaturePad,
   hasValidSignature,
@@ -53,6 +59,8 @@ import { ShareMessageModal } from './ShareMessageModal';
 interface ApprovalWorkflowViewProps {
   store: FullDatabaseStore;
   currentUser: UserAccount;
+  firebaseUser?: User | null;
+  isFirebaseAdmin?: boolean;
   onStoreUpdate: (next: FullDatabaseStore) => void;
   onPreviewOfficialPdf: (req: LeaveRequest) => void;
   onEditRevisionRequest?: (req: LeaveRequest) => void;
@@ -63,6 +71,8 @@ interface ApprovalWorkflowViewProps {
 export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
   store,
   currentUser,
+  firebaseUser,
+  isFirebaseAdmin,
   onStoreUpdate,
   onPreviewOfficialPdf,
   onEditRevisionRequest,
@@ -335,11 +345,30 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         `Atasan Langsung memberikan keputusan ${decisionType} pada permohonan ${selectedRequest.nomorPermohonan}`
       );
 
-      await saveDatabaseAsync(updatedStore);
-      onStoreUpdate(updatedStore);
       const updatedReqObj = updatedStore.PERMOHONAN.find(
         (r) => r.idPermohonan === selectedRequest.idPermohonan
       );
+
+      let savedFastToFirestore = false;
+      if (firebaseUser && updatedReqObj) {
+        const fsRes = await saveSupervisorDecisionToFirestore(
+          updatedReqObj,
+          approvalRecord,
+          updatedStore,
+          firebaseUser,
+          Boolean(isFirebaseAdmin)
+        );
+        if (fsRes.ok) {
+          savedFastToFirestore = true;
+          // Sinkronkan riwayat ke Google Spreadsheet di latar belakang
+          saveDatabase(updatedStore);
+        }
+      }
+      if (!savedFastToFirestore) {
+        await saveDatabaseAsync(updatedStore);
+      }
+
+      onStoreUpdate(updatedStore);
       setSelectedRequest(null);
 
       if (updatedReqObj) {
@@ -555,11 +584,30 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         `Mudir Unit memberikan keputusan ${decisionType} pada permohonan ${selectedRequest.nomorPermohonan}`
       );
 
-      await saveDatabaseAsync(updatedStore);
-      onStoreUpdate(updatedStore);
       const updatedReqObj = updatedStore.PERMOHONAN.find(
         (r) => r.idPermohonan === selectedRequest.idPermohonan
       );
+
+      let savedFastToFirestore = false;
+      if (firebaseUser && updatedReqObj) {
+        const fsRes = await saveMudirDecisionToFirestore(
+          updatedReqObj,
+          approvalRecord,
+          updatedStore,
+          firebaseUser,
+          Boolean(isFirebaseAdmin)
+        );
+        if (fsRes.ok) {
+          savedFastToFirestore = true;
+          // Sinkronkan riwayat ke Google Spreadsheet di latar belakang
+          saveDatabase(updatedStore);
+        }
+      }
+      if (!savedFastToFirestore) {
+        await saveDatabaseAsync(updatedStore);
+      }
+
+      onStoreUpdate(updatedStore);
       setSelectedRequest(null);
 
       if (updatedReqObj) {
@@ -650,9 +698,12 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       `Admin SDM mengarsipkan permohonan ${req.nomorPermohonan} (${req.namaPegawai})`
     );
 
+    const updatedReqObj = updatedStore.PERMOHONAN.find((r) => r.idPermohonan === req.idPermohonan);
+    if (firebaseUser && isFirebaseAdmin && updatedReqObj) {
+      void saveAdminArchiveToFirestore(updatedReqObj, updatedStore, firebaseUser);
+    }
     saveDatabase(updatedStore);
     onStoreUpdate(updatedStore);
-    const updatedReqObj = updatedStore.PERMOHONAN.find((r) => r.idPermohonan === req.idPermohonan);
     if (updatedReqObj) {
       triggerWhatsAppAutomation(
         updatedStore,

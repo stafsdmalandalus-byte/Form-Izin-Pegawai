@@ -1,0 +1,631 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return isVerifiedUser() && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && authEmail() == 'stafsdm.alandalus@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidSignatureImage(val) {
+      return val is string && val.size() >= 350 && val.size() <= 55000 && val.matches('^data:image/.*');
+    }
+
+    function isOptionalSignatureImage(val) {
+      return val is string && (val == '' || val == '-' || isValidSignatureImage(val));
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // =========================================================================
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'namaLengkap', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'namaLengkap', 'role', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.email, 3, 200) &&
+        isNonEmptyString(data.namaLengkap, 2, 160) &&
+        data.role in ['ADMIN SDM', 'SUPER ADMIN'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidEmployeeDirectory(data) {
+      return data.keys().hasAll([
+          'idPegawai', 'namaLengkap', 'bidang', 'bagian', 'jabatan',
+          'unit', 'idAtasanLangsung', 'idMudirUnit', 'statusAktif', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idPegawai', 'namaLengkap', 'bidang', 'bagian', 'jabatan',
+          'unit', 'idAtasanLangsung', 'idMudirUnit', 'statusAktif', 'updatedAt'
+        ]) &&
+        isValidId(data.idPegawai) &&
+        isNonEmptyString(data.namaLengkap, 2, 160) &&
+        isValidString(data.bidang, 120) &&
+        isValidString(data.bagian, 120) &&
+        isValidString(data.jabatan, 160) &&
+        isValidString(data.unit, 120) &&
+        isValidString(data.idAtasanLangsung, 64) &&
+        isValidString(data.idMudirUnit, 64) &&
+        data.statusAktif in ['Aktif', 'Nonaktif'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeePrivate(data) {
+      return data.keys().hasAll([
+          'idPegawai', 'nip', 'email', 'nomorTelepon', 'jenisKelamin',
+          'statusKepegawaian', 'role', 'statusAkun', 'ownerUid', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idPegawai', 'nip', 'email', 'nomorTelepon', 'jenisKelamin',
+          'statusKepegawaian', 'role', 'statusAkun', 'ownerUid', 'updatedAt'
+        ]) &&
+        isValidId(data.idPegawai) &&
+        isValidString(data.nip, 64) &&
+        isValidString(data.email, 200) &&
+        isValidString(data.nomorTelepon, 40) &&
+        data.jenisKelamin in ['Laki-Laki', 'Perempuan'] &&
+        isValidString(data.statusKepegawaian, 60) &&
+        data.role in ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'] &&
+        data.statusAkun in ['Aktif', 'Nonaktif'] &&
+        isValidString(data.ownerUid, 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeavePolicy(data) {
+      return data.keys().hasAll([
+          'idKategori', 'namaKeperluan', 'durasi', 'minimalPengajuan',
+          'keterangan', 'statusAktif', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idKategori', 'namaKeperluan', 'durasi', 'minimalPengajuan',
+          'keterangan', 'statusAktif', 'updatedAt'
+        ]) &&
+        isValidId(data.idKategori) &&
+        isNonEmptyString(data.namaKeperluan, 2, 200) &&
+        isValidString(data.durasi, 100) &&
+        isValidString(data.minimalPengajuan, 100) &&
+        isValidString(data.keterangan, 500) &&
+        data.statusAktif in ['Aktif', 'Nonaktif'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaveRequest(data) {
+      return data.keys().hasAll([
+          'idPermohonan', 'nomorPermohonan', 'ownerUid', 'applicantEmail',
+          'supervisorEmail', 'mudirEmail', 'idPegawai', 'namaPegawai', 'nip',
+          'bidang', 'bagian', 'jabatan', 'unit', 'jenisPermohonan',
+          'kategoriKeperluan', 'tanggalMulai', 'tanggalSelesai', 'jumlahHari',
+          'alasan', 'keteranganTambahan', 'lampiran', 'tanggalPengajuan',
+          'statusPermohonan', 'statusAtasan', 'statusMudir', 'catatanAtasan',
+          'catatanMudir', 'catatanSdm', 'urlPdf', 'tanggalDisetujui',
+          'tanggalDiarsipkan', 'ttdPemohonUrl', 'waktuTtdPemohon',
+          'ttdAtasanUrl', 'namaAtasan', 'waktuTtdAtasan', 'ttdMudirUrl',
+          'namaMudir', 'waktuTtdMudir', 'idPegawaiPengganti',
+          'namaPegawaiPengganti', 'noWaPegawaiPengganti',
+          'catatanDelegasiTugas', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idPermohonan', 'nomorPermohonan', 'ownerUid', 'applicantEmail',
+          'supervisorEmail', 'mudirEmail', 'idPegawai', 'namaPegawai', 'nip',
+          'bidang', 'bagian', 'jabatan', 'unit', 'jenisPermohonan',
+          'kategoriKeperluan', 'tanggalMulai', 'tanggalSelesai', 'jumlahHari',
+          'alasan', 'keteranganTambahan', 'lampiran', 'tanggalPengajuan',
+          'statusPermohonan', 'statusAtasan', 'statusMudir', 'catatanAtasan',
+          'catatanMudir', 'catatanSdm', 'urlPdf', 'tanggalDisetujui',
+          'tanggalDiarsipkan', 'ttdPemohonUrl', 'waktuTtdPemohon',
+          'ttdAtasanUrl', 'namaAtasan', 'waktuTtdAtasan', 'ttdMudirUrl',
+          'namaMudir', 'waktuTtdMudir', 'idPegawaiPengganti',
+          'namaPegawaiPengganti', 'noWaPegawaiPengganti',
+          'catatanDelegasiTugas', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.idPermohonan) &&
+        isNonEmptyString(data.nomorPermohonan, 3, 64) &&
+        isValidString(data.ownerUid, 128) &&
+        isValidString(data.applicantEmail, 200) &&
+        isValidString(data.supervisorEmail, 200) &&
+        isValidString(data.mudirEmail, 200) &&
+        isValidString(data.idPegawai, 64) &&
+        isNonEmptyString(data.namaPegawai, 2, 160) &&
+        isValidString(data.nip, 64) &&
+        isValidString(data.bidang, 120) &&
+        isValidString(data.bagian, 120) &&
+        isValidString(data.jabatan, 160) &&
+        isValidString(data.unit, 120) &&
+        data.jenisPermohonan in ['Izin', 'Cuti', 'Izin Kondisional/Khusus'] &&
+        isValidString(data.kategoriKeperluan, 200) &&
+        isValidString(data.tanggalMulai, 32) &&
+        isValidString(data.tanggalSelesai, 32) &&
+        isValidString(data.jumlahHari, 64) &&
+        isValidString(data.alasan, 1000) &&
+        isValidString(data.keteranganTambahan, 600) &&
+        isValidString(data.lampiran, 300) &&
+        isValidString(data.tanggalPengajuan, 40) &&
+        data.statusPermohonan in [
+          'DRAFT',
+          'MENUNGGU PERSETUJUAN ATASAN',
+          'PERLU REVISI ATASAN',
+          'DITOLAK ATASAN',
+          'MENUNGGU PERSETUJUAN MUDIR',
+          'PERLU REVISI MUDIR',
+          'DITOLAK MUDIR',
+          'DISETUJUI',
+          'DIARSIPKAN'
+        ] &&
+        data.statusAtasan in ['BELUM DIPROSES', 'MENUNGGU', 'DISETUJUI', 'DITOLAK', 'REVISI'] &&
+        data.statusMudir in ['BELUM DIPROSES', 'MENUNGGU', 'DISETUJUI', 'DITOLAK', 'REVISI'] &&
+        isValidString(data.catatanAtasan, 500) &&
+        isValidString(data.catatanMudir, 500) &&
+        isValidString(data.catatanSdm, 500) &&
+        isValidString(data.urlPdf, 500) &&
+        isValidString(data.tanggalDisetujui, 40) &&
+        isValidString(data.tanggalDiarsipkan, 40) &&
+        isOptionalSignatureImage(data.ttdPemohonUrl) &&
+        isValidString(data.waktuTtdPemohon, 40) &&
+        isOptionalSignatureImage(data.ttdAtasanUrl) &&
+        isValidString(data.namaAtasan, 160) &&
+        isValidString(data.waktuTtdAtasan, 40) &&
+        isOptionalSignatureImage(data.ttdMudirUrl) &&
+        isValidString(data.namaMudir, 160) &&
+        isValidString(data.waktuTtdMudir, 40) &&
+        isValidString(data.idPegawaiPengganti, 64) &&
+        isValidString(data.namaPegawaiPengganti, 160) &&
+        isValidString(data.noWaPegawaiPengganti, 40) &&
+        isValidString(data.catatanDelegasiTugas, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApprovalEntry(data) {
+      return data.keys().hasAll([
+          'idPersetujuan', 'idPermohonan', 'actorUid', 'namaPenyetuju',
+          'emailPenyetuju', 'rolePenyetuju', 'keputusan', 'catatan',
+          'urlTandaTangan', 'waktuPersetujuan', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idPersetujuan', 'idPermohonan', 'actorUid', 'namaPenyetuju',
+          'emailPenyetuju', 'rolePenyetuju', 'keputusan', 'catatan',
+          'urlTandaTangan', 'waktuPersetujuan', 'createdAt'
+        ]) &&
+        isValidId(data.idPersetujuan) &&
+        isValidId(data.idPermohonan) &&
+        isValidString(data.actorUid, 128) &&
+        isNonEmptyString(data.namaPenyetuju, 2, 160) &&
+        isValidString(data.emailPenyetuju, 200) &&
+        data.rolePenyetuju in ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'] &&
+        data.keputusan in ['PENGAJUAN', 'SETUJUI', 'TOLAK', 'MINTA REVISI'] &&
+        isValidString(data.catatan, 500) &&
+        isOptionalSignatureImage(data.urlTandaTangan) &&
+        isValidString(data.waktuPersetujuan, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotificationItem(data) {
+      return data.keys().hasAll([
+          'idNotifikasi', 'userId', 'recipientEmail', 'judul', 'pesan',
+          'statusDibaca', 'idPermohonanTerkait', 'waktuKirim', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'idNotifikasi', 'userId', 'recipientEmail', 'judul', 'pesan',
+          'statusDibaca', 'idPermohonanTerkait', 'waktuKirim', 'createdAt'
+        ]) &&
+        isValidId(data.idNotifikasi) &&
+        isValidString(data.userId, 64) &&
+        isValidString(data.recipientEmail, 200) &&
+        isNonEmptyString(data.judul, 1, 200) &&
+        isValidString(data.pesan, 600) &&
+        data.statusDibaca in ['BELUM DIBACA', 'SUDAH DIBACA'] &&
+        isValidString(data.idPermohonanTerkait, 80) &&
+        isValidString(data.waktuKirim, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isRequestParticipant(data) {
+      return isVerifiedUser() && (
+        data.ownerUid == request.auth.uid ||
+        (authEmail() != '' && (
+          data.applicantEmail == authEmail() ||
+          data.supervisorEmail == authEmail() ||
+          data.mudirEmail == authEmail()
+        ))
+      );
+    }
+
+    function isRequestOwnerOrApplicant(data) {
+      return isVerifiedUser() && (
+        data.ownerUid == request.auth.uid ||
+        (authEmail() != '' && data.applicantEmail == authEmail())
+      );
+    }
+
+    // =========================================================================
+    // COLLECTION 1: /admins/{uid}
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isBootstrapAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isBootstrapAdmin() &&
+        isValidId(uid) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time;
+      allow update: if isBootstrapAdmin() &&
+        isValidId(uid) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'namaLengkap', 'role']);
+      allow delete: if isBootstrapAdmin() && isValidId(uid);
+    }
+
+    // =========================================================================
+    // COLLECTION 2: /employee_directory/{empId} (NON-PII)
+    // =========================================================================
+    match /employee_directory/{empId} {
+      allow get: if isVerifiedUser() && isValidId(empId) && (existing().statusAktif == 'Aktif' || isAdmin());
+      allow list: if isVerifiedUser() && (existing().statusAktif == 'Aktif' || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(empId) &&
+        isValidEmployeeDirectory(incoming()) &&
+        incoming().idPegawai == empId &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(empId) &&
+        isValidEmployeeDirectory(incoming()) &&
+        incoming().idPegawai == existing().idPegawai &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaLengkap', 'bidang', 'bagian', 'jabatan', 'unit',
+          'idAtasanLangsung', 'idMudirUnit', 'statusAktif', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(empId);
+    }
+
+    // =========================================================================
+    // COLLECTION 3: /employees_private/{empId} (ISOLATED PII)
+    // =========================================================================
+    match /employees_private/{empId} {
+      allow get: if isVerifiedUser() && isValidId(empId) && (
+        isAdmin() ||
+        existing().ownerUid == request.auth.uid ||
+        (authEmail() != '' && existing().email == authEmail())
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        existing().ownerUid == request.auth.uid ||
+        (authEmail() != '' && existing().email == authEmail())
+      );
+      allow create: if isAdmin() &&
+        isValidId(empId) &&
+        isValidEmployeePrivate(incoming()) &&
+        incoming().idPegawai == empId &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(empId) && isValidEmployeePrivate(incoming()) && (
+        (
+          isAdmin() &&
+          incoming().idPegawai == existing().idPegawai &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nip', 'email', 'nomorTelepon', 'jenisKelamin', 'statusKepegawaian',
+            'role', 'statusAkun', 'ownerUid', 'updatedAt'
+          ])
+        ) ||
+        (
+          authEmail() != '' &&
+          existing().email == authEmail() &&
+          incoming().idPegawai == existing().idPegawai &&
+          incoming().email == existing().email &&
+          incoming().role == existing().role &&
+          incoming().statusAkun == existing().statusAkun &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(empId);
+    }
+
+    // =========================================================================
+    // COLLECTION 4: /leave_policies/{policyId}
+    // =========================================================================
+    match /leave_policies/{policyId} {
+      allow get: if isVerifiedUser() && isValidId(policyId) && (existing().statusAktif == 'Aktif' || isAdmin());
+      allow list: if isVerifiedUser() && (existing().statusAktif == 'Aktif' || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(policyId) &&
+        isValidLeavePolicy(incoming()) &&
+        incoming().idKategori == policyId &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(policyId) &&
+        isValidLeavePolicy(incoming()) &&
+        incoming().idKategori == existing().idKategori &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaKeperluan', 'durasi', 'minimalPengajuan', 'keterangan', 'statusAktif', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(policyId);
+    }
+
+    // =========================================================================
+    // COLLECTION 5: /leave_requests/{reqId}
+    // =========================================================================
+    match /leave_requests/{reqId} {
+      allow get: if isVerifiedUser() && isValidId(reqId) && (isAdmin() || isRequestParticipant(existing()));
+      allow list: if isVerifiedUser() && (isAdmin() || isRequestParticipant(existing()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reqId) &&
+        isValidLeaveRequest(incoming()) &&
+        incoming().idPermohonan == reqId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().applicantEmail == authEmail() &&
+            incoming().ttdAtasanUrl == '' &&
+            incoming().ttdMudirUrl == '' &&
+            (
+              (
+                incoming().statusPermohonan == 'DRAFT' &&
+                incoming().statusAtasan == 'BELUM DIPROSES' &&
+                incoming().statusMudir == 'BELUM DIPROSES'
+              ) ||
+              (
+                incoming().statusPermohonan == 'MENUNGGU PERSETUJUAN ATASAN' &&
+                incoming().statusAtasan == 'MENUNGGU' &&
+                incoming().statusMudir == 'BELUM DIPROSES' &&
+                isValidSignatureImage(incoming().ttdPemohonUrl)
+              )
+            )
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reqId) &&
+        isValidLeaveRequest(incoming()) &&
+        incoming().idPermohonan == existing().idPermohonan &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 0: Admin SDM override / archive / migration sync
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nomorPermohonan', 'ownerUid', 'applicantEmail', 'supervisorEmail', 'mudirEmail',
+              'idPegawai', 'namaPegawai', 'nip', 'bidang', 'bagian', 'jabatan', 'unit',
+              'jenisPermohonan', 'kategoriKeperluan', 'tanggalMulai', 'tanggalSelesai',
+              'jumlahHari', 'alasan', 'keteranganTambahan', 'lampiran', 'tanggalPengajuan',
+              'statusPermohonan', 'statusAtasan', 'statusMudir', 'catatanAtasan',
+              'catatanMudir', 'catatanSdm', 'urlPdf', 'tanggalDisetujui',
+              'tanggalDiarsipkan', 'ttdPemohonUrl', 'waktuTtdPemohon',
+              'ttdAtasanUrl', 'namaAtasan', 'waktuTtdAtasan', 'ttdMudirUrl',
+              'namaMudir', 'waktuTtdMudir', 'idPegawaiPengganti', 'namaPegawaiPengganti',
+              'noWaPegawaiPengganti', 'catatanDelegasiTugas', 'updatedAt'
+            ])
+          ) ||
+          // Action 1: Applicant edits draft/revision or submits to Atasan (MANDATORY Pemohon signature)
+          (
+            existing().statusPermohonan in ['DRAFT', 'PERLU REVISI ATASAN', 'PERLU REVISI MUDIR'] &&
+            isRequestOwnerOrApplicant(existing()) &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().applicantEmail == existing().applicantEmail &&
+            (
+              incoming().statusPermohonan == 'DRAFT' ||
+              (
+                incoming().statusPermohonan == 'MENUNGGU PERSETUJUAN ATASAN' &&
+                incoming().statusAtasan == 'MENUNGGU' &&
+                isValidSignatureImage(incoming().ttdPemohonUrl)
+              )
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'jenisPermohonan', 'kategoriKeperluan', 'tanggalMulai', 'tanggalSelesai',
+              'jumlahHari', 'alasan', 'keteranganTambahan', 'lampiran', 'tanggalPengajuan',
+              'statusPermohonan', 'statusAtasan', 'statusMudir', 'ttdPemohonUrl',
+              'waktuTtdPemohon', 'idPegawaiPengganti', 'namaPegawaiPengganti',
+              'noWaPegawaiPengganti', 'catatanDelegasiTugas', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Atasan Langsung decision (approving requires BOTH Pemohon & Atasan signatures)
+          (
+            existing().statusPermohonan == 'MENUNGGU PERSETUJUAN ATASAN' &&
+            authEmail() != '' &&
+            existing().supervisorEmail == authEmail() &&
+            incoming().ownerUid == existing().ownerUid &&
+            (
+              (
+                incoming().statusPermohonan == 'MENUNGGU PERSETUJUAN MUDIR' &&
+                incoming().statusAtasan == 'DISETUJUI' &&
+                incoming().statusMudir == 'MENUNGGU' &&
+                isValidSignatureImage(existing().ttdPemohonUrl) &&
+                isValidSignatureImage(incoming().ttdAtasanUrl)
+              ) ||
+              (
+                incoming().statusPermohonan == 'DITOLAK ATASAN' &&
+                incoming().statusAtasan == 'DITOLAK' &&
+                incoming().statusMudir == 'BELUM DIPROSES'
+              ) ||
+              (
+                incoming().statusPermohonan == 'PERLU REVISI ATASAN' &&
+                incoming().statusAtasan == 'REVISI' &&
+                incoming().statusMudir == 'BELUM DIPROSES'
+              )
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'statusPermohonan', 'statusAtasan', 'statusMudir', 'catatanAtasan',
+              'ttdAtasanUrl', 'namaAtasan', 'waktuTtdAtasan', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Mudir Unit decision (approving requires valid Mudir signature)
+          (
+            existing().statusPermohonan == 'MENUNGGU PERSETUJUAN MUDIR' &&
+            authEmail() != '' &&
+            existing().mudirEmail == authEmail() &&
+            incoming().ownerUid == existing().ownerUid &&
+            (
+              (
+                incoming().statusPermohonan == 'DISETUJUI' &&
+                incoming().statusMudir == 'DISETUJUI' &&
+                isValidSignatureImage(incoming().ttdMudirUrl)
+              ) ||
+              (
+                incoming().statusPermohonan == 'DITOLAK MUDIR' &&
+                incoming().statusMudir == 'DITOLAK'
+              ) ||
+              (
+                incoming().statusPermohonan == 'PERLU REVISI MUDIR' &&
+                incoming().statusMudir == 'REVISI'
+              )
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'statusPermohonan', 'statusMudir', 'catatanMudir', 'ttdMudirUrl',
+              'namaMudir', 'waktuTtdMudir', 'urlPdf', 'tanggalDisetujui', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(reqId);
+
+      // =======================================================================
+      // SUBCOLLECTION: /leave_requests/{reqId}/approvals/{approvalId}
+      // Master Gate: Always verifies parent /leave_requests/{reqId}
+      // =======================================================================
+      match /approvals/{approvalId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(reqId) &&
+          isValidId(approvalId) && (
+            isAdmin() ||
+            (
+              exists(/databases/$(database)/documents/leave_requests/$(reqId)) &&
+              isRequestParticipant(get(/databases/$(database)/documents/leave_requests/$(reqId)).data)
+            )
+          );
+
+        allow list: if isVerifiedUser() &&
+          isValidId(reqId) && (
+            isAdmin() ||
+            (
+              exists(/databases/$(database)/documents/leave_requests/$(reqId)) &&
+              isRequestParticipant(get(/databases/$(database)/documents/leave_requests/$(reqId)).data)
+            )
+          );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(reqId) &&
+          isValidId(approvalId) &&
+          isValidApprovalEntry(incoming()) &&
+          incoming().idPersetujuan == approvalId &&
+          incoming().idPermohonan == reqId &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/leave_requests/$(reqId)) && (
+            isAdmin() ||
+            (
+              incoming().actorUid == request.auth.uid &&
+              incoming().emailPenyetuju == authEmail() &&
+              isRequestParticipant(getAfter(/databases/$(database)/documents/leave_requests/$(reqId)).data) &&
+              (
+                (incoming().keputusan in ['PENGAJUAN', 'SETUJUI'] && isValidSignatureImage(incoming().urlTandaTangan)) ||
+                incoming().keputusan in ['TOLAK', 'MINTA REVISI']
+              )
+            )
+          );
+
+        allow update: if isAdmin() &&
+          isValidId(reqId) &&
+          isValidId(approvalId) &&
+          isValidApprovalEntry(incoming()) &&
+          incoming().idPersetujuan == existing().idPersetujuan &&
+          incoming().idPermohonan == existing().idPermohonan &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['catatan', 'urlTandaTangan', 'waktuPersetujuan']);
+
+        allow delete: if isAdmin() && isValidId(reqId) && isValidId(approvalId);
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION 6: /notifications/{notifId}
+    // =========================================================================
+    match /notifications/{notifId} {
+      allow get: if isVerifiedUser() && isValidId(notifId) && (
+        isAdmin() ||
+        (authEmail() != '' && existing().recipientEmail == authEmail())
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        (authEmail() != '' && existing().recipientEmail == authEmail())
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(notifId) &&
+        isValidNotificationItem(incoming()) &&
+        incoming().idNotifikasi == notifId &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().statusDibaca == 'BELUM DIBACA' &&
+            incoming().idPermohonanTerkait != '' &&
+            existsAfter(/databases/$(database)/documents/leave_requests/$(incoming().idPermohonanTerkait)) &&
+            isRequestParticipant(getAfter(/databases/$(database)/documents/leave_requests/$(incoming().idPermohonanTerkait)).data)
+          )
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(notifId) &&
+        isValidNotificationItem(incoming()) &&
+        incoming().idNotifikasi == existing().idNotifikasi &&
+        incoming().recipientEmail == existing().recipientEmail &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            authEmail() != '' &&
+            existing().recipientEmail == authEmail() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['statusDibaca'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+  }
+}

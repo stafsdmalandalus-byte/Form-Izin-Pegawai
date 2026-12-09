@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { type User } from 'firebase/auth';
 import { UserAccount } from '../types';
 import {
   checkServerGasStatus,
@@ -8,6 +9,10 @@ import {
   syncPullFromGasSpreadsheet,
   syncPushToGasSpreadsheet,
 } from '../services/databaseService';
+import {
+  type FirestoreSyncStats,
+  migrateStoreToFirestore,
+} from '../services/firestoreSyncService';
 import { GAS_BACKEND_MODULES } from '../data/gasBackendCode';
 import { SHEET_HEADERS, SHEET_NAMES } from '../data/initialPolicies';
 import {
@@ -24,18 +29,30 @@ import {
   FileSpreadsheet,
   RefreshCw,
   UploadCloud,
+  Zap,
+  Loader2,
 } from 'lucide-react';
 import { downloadFullDatabaseSpreadsheet } from '../utils/fullDatabaseBuilder';
 
 interface SystemDatabaseBackendViewProps {
   store: FullDatabaseStore;
   currentUser: UserAccount;
+  firebaseUser?: User | null;
+  isFirebaseAdmin?: boolean;
+  firestoreStats?: FirestoreSyncStats | null;
+  onConnectGoogle?: () => Promise<void>;
+  onFirestoreMigrated?: () => Promise<void>;
   onStoreUpdate: (next: FullDatabaseStore) => void;
 }
 
 export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps> = ({
   store,
   currentUser,
+  firebaseUser,
+  isFirebaseAdmin,
+  firestoreStats,
+  onConnectGoogle,
+  onFirestoreMigrated,
   onStoreUpdate,
 }) => {
   const [activeTab, setActiveTab] = useState<
@@ -55,6 +72,25 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
   const [selectedSheetInspector, setSelectedSheetInspector] = useState(SHEET_NAMES[0]);
   const [serverGasStatus, setServerGasStatus] = useState<ServerGasStatus | null>(null);
   const [copiedGasUrl, setCopiedGasUrl] = useState(false);
+  const [isMigratingFirestore, setIsMigratingFirestore] = useState(false);
+  const [firestoreNotice, setFirestoreNotice] = useState<string | null>(null);
+
+  const handleMigrateToFirestore = async () => {
+    if (!firebaseUser) {
+      if (onConnectGoogle) {
+        await onConnectGoogle();
+      }
+      return;
+    }
+    setIsMigratingFirestore(true);
+    setFirestoreNotice('Menyinkronkan seluruh pegawai, ketentuan, dan surat izin ke Firebase Firestore...');
+    const res = await migrateStoreToFirestore(store, firebaseUser);
+    setFirestoreNotice(res.message);
+    if (res.ok && onFirestoreMigrated) {
+      await onFirestoreMigrated();
+    }
+    setIsMigratingFirestore(false);
+  };
 
   const loadServerGasStatus = async () => {
     const st = await checkServerGasStatus();
@@ -248,6 +284,76 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
         </div>
       </div>
 
+      {/* KARTU DATABASE UTAMA REAL-TIME: FIREBASE FIRESTORE + AUTO-HISTORY SPREADSHEET */}
+      <div className="bg-white border border-emerald-200 rounded-xl p-5 space-y-3 shadow-2xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <Zap className="w-4 h-4" />
+              <span>DATABASE UTAMA REAL-TIME (FIREBASE FIRESTORE) + RIWAYAT SPREADSHEET</span>
+            </div>
+            <h3 className="text-base font-bold text-slate-900">
+              Respons Instan (&lt; 0,2 Detik) dengan Pencatatan History Otomatis ke Google Spreadsheet
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {firebaseUser ? (
+                <>
+                  Terhubung sebagai <strong className="text-slate-900">{firebaseUser.email}</strong>
+                  {firestoreStats
+                    ? ` · ${firestoreStats.directoryCount} pegawai, ${firestoreStats.policyCount} ketentuan, ${firestoreStats.requestCount} surat izin tersimpan di Firestore.`
+                    : '.'}{' '}
+                  Setiap pengajuan dan persetujuan disimpan langsung ke Firestore lalu otomatis dikirim ke Google Spreadsheet sebagai riwayat arsip.
+                </>
+              ) : (
+                'Hubungkan akun Google Admin SDM (stafsdm.alandalus@gmail.com) untuk menyinkronkan data pegawai & riwayat ke Firebase Firestore agar aplikasi berjalan instan di semua HP.'
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!firebaseUser ? (
+              <button
+                type="button"
+                onClick={() => onConnectGoogle && void onConnectGoogle()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Zap className="w-4 h-4" />
+                Hubungkan Google Admin SDM
+              </button>
+            ) : isFirebaseAdmin ? (
+              <button
+                type="button"
+                disabled={isMigratingFirestore}
+                onClick={() => void handleMigrateToFirestore()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+              >
+                {isMigratingFirestore ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Menyinkronkan ke Firestore...
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud className="w-4 h-4" />
+                    Sinkronkan {store.MASTER_PEGAWAI.length} Pegawai &amp; Riwayat ke Firestore
+                  </>
+                )}
+              </button>
+            ) : (
+              <span className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                Mode Real-Time Firestore Aktif
+              </span>
+            )}
+          </div>
+        </div>
+
+        {firestoreNotice && (
+          <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-medium">
+            {firestoreNotice}
+          </div>
+        )}
+      </div>
+
       {/* STATUS KONEKSI SERVER VERCEL <-> GOOGLE SPREADSHEET */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
@@ -300,7 +406,12 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                 </h3>
               </div>
               <span className="text-xs font-semibold text-emerald-800">
-                Mode: {store.status.connectionMode === 'GAS_CLOUD' ? 'TERHUBUNG KE GOOGLE SPREADSHEET (GAS)' : 'LOKAL / SIAP DIHUBUNGKAN'}
+                Mode:{' '}
+                {store.status.connectionMode === 'FIRESTORE_HYBRID'
+                  ? 'FIREBASE FIRESTORE + RIWAYAT SPREADSHEET'
+                  : store.status.connectionMode === 'GAS_CLOUD'
+                  ? 'TERHUBUNG KE GOOGLE SPREADSHEET (GAS)'
+                  : 'LOKAL / SIAP DIHUBUNGKAN'}
               </span>
             </div>
 
