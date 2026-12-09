@@ -561,7 +561,53 @@ const createInitialStore = (): FullDatabaseStore => {
 export const isValidBase64Signature = (val?: string | null): boolean => {
   if (!val || typeof val !== 'string') return false;
   const trimmed = val.trim();
-  return trimmed.startsWith('data:image/') && trimmed.length > 100;
+  return trimmed.startsWith('data:image/') && trimmed.length >= 350 && trimmed.length <= 65000;
+};
+
+/**
+ * Menghasilkan ID persetujuan unik yang TIDAK akan pernah diubah Google Sheets
+ * menjadi format tanggal (seperti "APR-0020" -> "Apr-2020") dan bebas tabrakan lintas perangkat.
+ */
+export const generateUniqueApprovalId = (
+  idPermohonan: string,
+  roleTag: 'PEMOHON' | 'ATASAN' | 'MUDIR'
+): string => {
+  const shortReq = String(idPermohonan || 'REQ')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .slice(-6);
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `TTD_${shortReq}_${roleTag}_${Date.now()}_${rand}`;
+};
+
+/**
+ * Kunci penggabungan komposit untuk PERSETUJUAN:
+ * Menggunakan kombinasi (idPermohonan + roleBucket + keputusan) sehingga ID lama yang
+ * sempat berubah jadi "Apr-2020" / "Apr-2028" pada 2 surat berbeda TIDAK PERNAH saling menimpa TTD.
+ */
+export const getApprovalMergeKey = (apr?: Partial<ApprovalRecord> | null): string => {
+  if (!apr) return '';
+  const reqId = String(apr.idPermohonan || '').trim();
+  const kep = String(apr.keputusan || '').toUpperCase().trim();
+  const roleRaw = String(apr.rolePenyetuju || '').toUpperCase().trim();
+  const idFallback = String(apr.idPersetujuan || '').trim();
+
+  if (!reqId) return idFallback;
+
+  let roleBucket = roleRaw || 'OTHER';
+  if (kep === 'PENGAJUAN' || roleRaw === 'PEMOHON' || roleRaw === 'PEGAWAI') {
+    roleBucket = 'PEMOHON';
+  } else if (
+    roleRaw === 'ATASAN LANGSUNG' ||
+    roleRaw.includes('ATASAN') ||
+    roleRaw.includes('KABID') ||
+    roleRaw.includes('KEPALA BIDANG')
+  ) {
+    roleBucket = 'ATASAN';
+  } else if (roleRaw === 'MUDIR UNIT' || roleRaw.includes('MUDIR')) {
+    roleBucket = 'MUDIR';
+  }
+
+  return `${reqId}::${roleBucket}::${kep || 'LOG'}`;
 };
 
 export const pickBestSignature = (
@@ -868,6 +914,83 @@ export const saveDatabase = (
 };
 
 /**
+ * Menyimpan database dan MENUNGGU konfirmasi dari Server (/api/store) serta Google Spreadsheet
+ * sebelum UI berpindah halaman atau membuka aplikasi WhatsApp di HP.
+ */
+export const saveDatabaseAsync = async (
+  store: FullDatabaseStore,
+  options?: {
+    skipCloudPush?: boolean;
+    skipServerPush?: boolean;
+    replaceAll?: boolean;
+    replaceEmployees?: boolean;
+  }
+): Promise<{ ok: boolean; serverOk: boolean; gasOk: boolean; error?: string }> => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+
+  const shouldSkipBootstrapPush =
+    !options?.replaceAll && !options?.replaceEmployees && isBootstrapOnlyStore(store);
+
+  let serverOk = true;
+  let serverError: string | undefined;
+
+  const serverPromise =
+    !options?.skipServerPush && !shouldSkipBootstrapPush && typeof window !== 'undefined'
+      ? (async () => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 9000);
+          try {
+            const res = await fetch('/api/store', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                store,
+                replaceAll: Boolean(options?.replaceAll),
+                replaceEmployees: Boolean(options?.replaceEmployees),
+              }),
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok || json?.ok === false) {
+              serverOk = false;
+              serverError = json?.error || `Server menolak penyimpanan (HTTP ${res.status})`;
+              return false;
+            }
+            return true;
+          } catch {
+            serverOk = false;
+            return false;
+          } finally {
+            clearTimeout(timer);
+          }
+        })()
+      : Promise.resolve(true);
+
+  const gasPromise =
+    !options?.skipCloudPush &&
+    store.status?.gasWebAppUrl &&
+    store.status.gasWebAppUrl.startsWith('https://script.google.com/')
+      ? Promise.race([
+          syncPushToGasSpreadsheet(store).then((r) => r.ok),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 9000)),
+        ])
+      : Promise.resolve(true);
+
+  const [srvRes, gasRes] = await Promise.all([serverPromise, gasPromise]);
+
+  // Jika server menolak tegas karena pelanggaran validasi (misal TTD Pemohon kosong)
+  if (serverError) {
+    return { ok: false, serverOk: false, gasOk: gasRes, error: serverError };
+  }
+
+  return {
+    ok: srvRes || gasRes,
+    serverOk: srvRes,
+    gasOk: gasRes,
+  };
+};
+
+/**
  * Menarik & menggabungkan data terbaru dari Server (/api/store yang otomatis menarik dari Google Spreadsheet via GAS_WEB_APP_URL)
  * sehingga ketika pegawai membuka aplikasi dari HP baru, seluruh daftar pegawai asli & surat langsung tampil tanpa akun contoh.
  */
@@ -902,12 +1025,13 @@ export const syncFromServerStore = async (
 
     const seenPersetujuan = new Map<string, ApprovalRecord>();
     for (const a of [...(remote.PERSETUJUAN || []), ...(local.PERSETUJUAN || [])]) {
-      if (!a || !a.idPersetujuan) continue;
-      const existing = seenPersetujuan.get(a.idPersetujuan);
+      const mergeKey = getApprovalMergeKey(a);
+      if (!a || !mergeKey) continue;
+      const existing = seenPersetujuan.get(mergeKey);
       if (!existing) {
-        seenPersetujuan.set(a.idPersetujuan, a);
+        seenPersetujuan.set(mergeKey, a);
       } else {
-        seenPersetujuan.set(a.idPersetujuan, {
+        seenPersetujuan.set(mergeKey, {
           ...existing,
           ...a,
           urlTandaTangan:
@@ -1230,12 +1354,13 @@ export const syncPullFromGasSpreadsheet = async (
       ...(Array.isArray(data.PERSETUJUAN) ? data.PERSETUJUAN : []),
       ...(current.PERSETUJUAN || []),
     ]) {
-      if (!a || !a.idPersetujuan) continue;
-      const prev = seenPersetujuanFromSheet.get(a.idPersetujuan);
+      const mergeKey = getApprovalMergeKey(a);
+      if (!a || !mergeKey) continue;
+      const prev = seenPersetujuanFromSheet.get(mergeKey);
       if (!prev) {
-        seenPersetujuanFromSheet.set(a.idPersetujuan, a);
+        seenPersetujuanFromSheet.set(mergeKey, a);
       } else {
-        seenPersetujuanFromSheet.set(a.idPersetujuan, {
+        seenPersetujuanFromSheet.set(mergeKey, {
           ...prev,
           ...a,
           urlTandaTangan:

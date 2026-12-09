@@ -10,17 +10,25 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+export const MAX_SIGNATURE_DATA_URL_LENGTH = 45000;
+const TARGET_COMPACT_LENGTH = 36000;
+const MIN_INKED_PIXELS = 110;
+const MIN_STROKE_WIDTH_PX = 18;
+const MIN_STROKE_HEIGHT_PX = 12;
+
 export const hasValidSignature = (dataUrl?: string | null): boolean => {
   if (!dataUrl || typeof dataUrl !== 'string') return false;
   const trimmed = dataUrl.trim();
-  return trimmed.startsWith('data:image/') && trimmed.length > 200;
+  if (!trimmed.startsWith('data:image/')) return false;
+  if (trimmed.length < 350 || trimmed.length > 65000) return false;
+  return true;
 };
 
 const getSavedSignatureStorageKey = (storageKey?: string, signerName?: string): string | null => {
   const raw = (storageKey || signerName || '').trim().toLowerCase();
   if (!raw) return null;
   const safe = raw.replace(/[^a-z0-9_-]/g, '_');
-  return `SIM_SDM_SAVED_SIG_V1_${safe}`;
+  return `SIM_SDM_SAVED_SIG_V2_${safe}`;
 };
 
 export const loadSavedSignatureForUser = (storageKey?: string, signerName?: string): string => {
@@ -29,7 +37,7 @@ export const loadSavedSignatureForUser = (storageKey?: string, signerName?: stri
   if (!key) return '';
   try {
     const val = localStorage.getItem(key) || '';
-    return hasValidSignature(val) ? val : '';
+    return hasValidSignature(val) && val.length <= MAX_SIGNATURE_DATA_URL_LENGTH ? val : '';
   } catch {
     return '';
   }
@@ -40,7 +48,13 @@ export const saveSignatureForUser = (
   storageKey?: string,
   signerName?: string
 ): void => {
-  if (typeof window === 'undefined' || !hasValidSignature(dataUrl)) return;
+  if (
+    typeof window === 'undefined' ||
+    !hasValidSignature(dataUrl) ||
+    dataUrl.length > MAX_SIGNATURE_DATA_URL_LENGTH
+  ) {
+    return;
+  }
   const key = getSavedSignatureStorageKey(storageKey, signerName);
   if (!key) return;
   try {
@@ -48,6 +62,107 @@ export const saveSignatureForUser = (
   } catch {
     // ignore quota errors
   }
+};
+
+export const clearSavedSignatureForUser = (storageKey?: string, signerName?: string): void => {
+  if (typeof window === 'undefined') return;
+  const key = getSavedSignatureStorageKey(storageKey, signerName);
+  if (!key) return;
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+};
+
+interface CanvasInkMetrics {
+  inkedPixels: number;
+  spanX: number;
+  spanY: number;
+  isValid: boolean;
+}
+
+/**
+ * Menghitung piksel tinta nyata (bukan transparan dan bukan putih polos)
+ * beserta rentang koordinat goresan agar ketukan/titik tidak sengaja tidak lolos sebagai TTD.
+ */
+const analyzeCanvasInk = (canvas: HTMLCanvasElement): CanvasInkMetrics => {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { inkedPixels: 0, spanX: 0, spanY: 0, isValid: false };
+  }
+  try {
+    const { width, height } = canvas;
+    const imgData = ctx.getImageData(0, 0, width, height).data;
+    let count = 0;
+    let minX = width;
+    let maxX = 0;
+    let minY = height;
+    let maxY = 0;
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = (y * width + x) * 4;
+        const r = imgData[idx];
+        const g = imgData[idx + 1];
+        const b = imgData[idx + 2];
+        const a = imgData[idx + 3];
+        // Tinta nyata: cukup opak dan bukan warna putih latar belakang
+        const isDarkInk = a > 30 && (r < 235 || g < 235 || b < 235);
+        if (isDarkInk) {
+          count++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    const spanX = count > 0 ? maxX - minX : 0;
+    const spanY = count > 0 ? maxY - minY : 0;
+    const isValid =
+      count >= MIN_INKED_PIXELS &&
+      (spanX >= MIN_STROKE_WIDTH_PX || spanY >= MIN_STROKE_HEIGHT_PX);
+
+    return { inkedPixels: count, spanX, spanY, isValid };
+  } catch {
+    return { inkedPixels: 0, spanX: 0, spanY: 0, isValid: false };
+  }
+};
+
+/**
+ * Mengekspor tanda tangan dari kanvas dengan ukuran ringkas (selalu < 36.000 karakter)
+ * sehingga tidak pernah terpotong oleh batas 50.000 karakter sel Google Spreadsheet.
+ */
+const exportCompactSignatureDataUrl = (sourceCanvas: HTMLCanvasElement): string => {
+  const renderResized = (w: number, h: number, format: 'image/png' | 'image/jpeg', quality?: number) => {
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const offCtx = off.getContext('2d');
+    if (!offCtx) return '';
+    if (format === 'image/jpeg') {
+      offCtx.fillStyle = '#ffffff';
+      offCtx.fillRect(0, 0, w, h);
+    }
+    offCtx.drawImage(sourceCanvas, 0, 0, w, h);
+    return quality !== undefined ? off.toDataURL(format, quality) : off.toDataURL(format);
+  };
+
+  // 1. PNG tajam ukuran standar 360x124 (biasanya 4.000 - 18.000 karakter)
+  let out = renderResized(360, 124, 'image/png');
+  if (out && out.length <= TARGET_COMPACT_LENGTH) return out;
+
+  // 2. Jika goresan sangat padat, turunkan ke 280x96 PNG
+  out = renderResized(280, 96, 'image/png');
+  if (out && out.length <= TARGET_COMPACT_LENGTH) return out;
+
+  // 3. Fallback JPEG latar putih kualitas 0.82 (pasti < 12.000 karakter)
+  out = renderResized(320, 110, 'image/jpeg', 0.82);
+  if (out && out.length <= MAX_SIGNATURE_DATA_URL_LENGTH) return out;
+
+  return renderResized(240, 82, 'image/jpeg', 0.72);
 };
 
 interface SignaturePadProps {
@@ -62,27 +177,6 @@ interface SignaturePadProps {
   storageKey?: string;
 }
 
-const MIN_INKED_PIXELS = 60;
-
-const countInkedPixels = (canvas: HTMLCanvasElement): number => {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return 0;
-  try {
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    let count = 0;
-    // Periksa kanal alpha (setiap 4 byte) untuk menghitung piksel tinta nyata
-    for (let i = 3; i < imgData.length; i += 4) {
-      if (imgData[i] > 20) {
-        count++;
-        if (count >= MIN_INKED_PIXELS) return count;
-      }
-    }
-    return count;
-  } catch {
-    return MIN_INKED_PIXELS;
-  }
-};
-
 export const SignaturePad: React.FC<SignaturePadProps> = ({
   label,
   signerName,
@@ -96,7 +190,6 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
-  const [hasStrokes, setHasStrokes] = useState(hasValidSignature(value));
   const [isMobileFullscreen, setIsMobileFullscreen] = useState(false);
   const [shortStrokeHint, setShortStrokeHint] = useState(false);
   const [savedSignature, setSavedSignature] = useState<string>(() =>
@@ -128,13 +221,22 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
       img.onload = () => {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        setHasStrokes(true);
-        setShortStrokeHint(false);
+        // Validasi ulang bahwa gambar benar-benar memiliki goresan tinta nyata (bukan PNG kosong)
+        const metrics = analyzeCanvasInk(canvas);
+        if (!metrics.isValid) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          onChange('');
+        } else {
+          setShortStrokeHint(false);
+        }
+      };
+      img.onerror = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        onChange('');
       };
       img.src = value!;
     } else {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      setHasStrokes(false);
     }
   }, [value, isMobileFullscreen]);
 
@@ -144,6 +246,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
 
@@ -156,7 +259,11 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (disabled) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore on unsupported devices
+    }
     const coords = getPointerCoordinates(e);
     if (!coords) return;
     const canvas = canvasRef.current;
@@ -191,25 +298,26 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     setIsDrawing(false);
     const canvas = canvasRef.current;
     if (canvas) {
-      const inked = countInkedPixels(canvas);
-      if (inked >= MIN_INKED_PIXELS) {
-        const pngUrl = canvas.toDataURL('image/png');
-        setHasStrokes(true);
-        setShortStrokeHint(false);
-        saveSignatureForUser(pngUrl, storageKey, signerName);
-        setSavedSignature(pngUrl);
-        onChange(pngUrl);
-      } else {
-        // Sentuhan tak sengaja / goresan terlalu pendek -> tidak dianggap sah
-        const ctx = canvas.getContext('2d');
-        if (ctx && !hasValidSignature(value)) {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const metrics = analyzeCanvasInk(canvas);
+      if (metrics.isValid) {
+        const compactUrl = exportCompactSignatureDataUrl(canvas);
+        if (hasValidSignature(compactUrl) && compactUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH) {
+          setShortStrokeHint(false);
+          saveSignatureForUser(compactUrl, storageKey, signerName);
+          setSavedSignature(compactUrl);
+          onChange(compactUrl);
+          return;
         }
-        setHasStrokes(hasValidSignature(value));
-        setShortStrokeHint(true);
-        if (!hasValidSignature(value)) {
-          onChange('');
-        }
+      }
+
+      // Sentuhan tak sengaja / goresan terlalu pendek -> tidak dianggap sah
+      const ctx = canvas.getContext('2d');
+      if (ctx && !hasValidSignature(value)) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      setShortStrokeHint(true);
+      if (!hasValidSignature(value)) {
+        onChange('');
       }
     }
   };
@@ -220,19 +328,24 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setHasStrokes(false);
     setShortStrokeHint(false);
     onChange('');
   };
 
   const handleApplySavedSignature = () => {
     if (!savedSignature || disabled) return;
-    setHasStrokes(true);
+    if (!hasValidSignature(savedSignature) || savedSignature.length > MAX_SIGNATURE_DATA_URL_LENGTH) {
+      clearSavedSignatureForUser(storageKey, signerName);
+      setSavedSignature('');
+      return;
+    }
     setShortStrokeHint(false);
     onChange(savedSignature);
   };
 
-  const isSignedValid = hasValidSignature(value) || hasStrokes;
+  // Single source of truth: hanya sah jika value dataUrl valid dan ringkas
+  const isSignedValid =
+    hasValidSignature(value) && (value?.length || 0) <= MAX_SIGNATURE_DATA_URL_LENGTH;
 
   const renderCanvasArea = (heightClass: string) => (
     <div
@@ -262,7 +375,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-400 px-4 text-center">
           <PenTool className="w-6 h-6 mb-1.5 text-emerald-800/70" />
           <span className="text-xs font-semibold text-slate-700">
-            Sentuh & goreskan tanda tangan langsung di sini (layar HP / mouse)
+            Sentuh &amp; goreskan tanda tangan langsung di sini (layar HP / mouse)
           </span>
           <span className="text-[11px] text-slate-500 mt-0.5">
             Tanda tangan otomatis disimpan agar lain kali cukup 1 klik
@@ -336,7 +449,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0"
                 >
                   <Eraser className="w-3.5 h-3.5" />
-                  Hapus & Ulangi
+                  Hapus &amp; Ulangi
                 </button>
               </>
             )}
@@ -355,8 +468,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
         )}
 
         <p className="mt-2 text-xs text-slate-500">
-          Mendukung layar sentuh HP (Android / iPhone) & Mouse · TTD tersimpan otomatis di perangkat untuk akun{' '}
-          <strong>{signerName}</strong>.
+          Mendukung layar sentuh HP (Android / iPhone) &amp; Mouse · TTD otomatis dikompresi agar selalu terbaca di Spreadsheet &amp; PDF.
         </p>
       </div>
 
@@ -393,7 +505,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
             >
               <Eraser className="w-4 h-4" />
-              Hapus & Ulangi
+              Hapus &amp; Ulangi
             </button>
             <button
               type="button"

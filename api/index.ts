@@ -4,7 +4,7 @@ import {
   checkServerGasHealth,
   loadStoreFromBackend,
   saveStoreToBackend,
-} from '../src/server/sharedStore.ts';
+} from '../src/server/sharedStore';
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
@@ -110,9 +110,13 @@ app.post('/api/store', async (req: Request, res: Response) => {
       source: result.source,
       skippedBootstrapOverwrite: Boolean(result.skippedBootstrapOverwrite),
     });
-  } catch (err) {
+  } catch (err: any) {
+    const code = Number(err?.statusCode) === 400 ? 400 : 500;
     console.error('POST /api/store failed:', err);
-    res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke server.' });
+    res.status(code).json({
+      ok: false,
+      error: code === 400 ? err.message : 'Gagal menyimpan data ke server.',
+    });
   }
 });
 

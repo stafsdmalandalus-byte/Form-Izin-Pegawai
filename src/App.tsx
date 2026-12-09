@@ -1342,6 +1342,7 @@ export function App() {
 
           {activeMenu === 'permohonan_baru' && (
             <LeaveRequestFormView
+              key={editingRequest?.idPermohonan || 'new-request'}
               store={store}
               currentUser={currentUser}
               editingRequest={editingRequest}

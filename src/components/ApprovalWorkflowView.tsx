@@ -10,6 +10,7 @@ import {
   ARSIP_IZIN_ISO_FOLDER_URL,
   createNotification,
   FullDatabaseStore,
+  generateUniqueApprovalId,
   getTimestamp,
   getVisibleLeaveRequests,
   isRequestOwnedByUser,
@@ -17,10 +18,15 @@ import {
   normalizeUserRole,
   recordActivity,
   saveDatabase,
+  saveDatabaseAsync,
   uploadPdfToGasDriveFolder,
   validatePermission,
 } from '../services/databaseService';
-import { SignaturePad, hasValidSignature } from './SignaturePad';
+import {
+  SignaturePad,
+  hasValidSignature,
+  MAX_SIGNATURE_DATA_URL_LENGTH,
+} from './SignaturePad';
 import { OfficialLetterPaper } from './OfficialFormModal';
 import { formatOfficialPdfFilename, generateOfficialLeavePDF } from '../utils/pdfGenerator';
 import {
@@ -40,6 +46,7 @@ import {
   Lock,
   AlertTriangle,
   X,
+  Loader2,
 } from 'lucide-react';
 import { ShareMessageModal } from './ShareMessageModal';
 
@@ -76,10 +83,20 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
   );
   const [listFilter, setListFilter] = useState<'PENDING' | 'ALL'>('ALL');
   const [showLetterPreview, setShowLetterPreview] = useState(true);
+  const [isSavingDecision, setIsSavingDecision] = useState(false);
   const decisionPanelRef = useRef<HTMLDivElement | null>(null);
 
-  const isApproverSigned = hasValidSignature(approverSignature);
-  const isApprovalSubmitLocked = decisionType === 'SETUJUI' && !isApproverSigned;
+  const isApproverSigned =
+    hasValidSignature(approverSignature) &&
+    approverSignature.length <= MAX_SIGNATURE_DATA_URL_LENGTH;
+  const isSelectedMissingPemohonSig = Boolean(
+    selectedRequest &&
+      selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN' &&
+      !hasValidSignature(selectedRequest.ttdPemohonUrl)
+  );
+  const isApprovalSubmitLocked =
+    isSavingDecision ||
+    (decisionType === 'SETUJUI' && (!isApproverSigned || isSelectedMissingPemohonSig));
 
   useEffect(() => {
     if (initialFocusRequestId) {
@@ -142,9 +159,16 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     req: LeaveRequest,
     defaultDecision: 'SETUJUI' | 'TOLAK' | 'MINTA REVISI'
   ) => {
+    const missingPemohonSig =
+      req.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN' &&
+      !hasValidSignature(req.ttdPemohonUrl);
     setSelectedRequest(req);
-    setDecisionType(defaultDecision);
-    setCatatan('');
+    setDecisionType(missingPemohonSig ? 'MINTA REVISI' : defaultDecision);
+    setCatatan(
+      missingPemohonSig
+        ? 'Mohon lengkapi tanda tangan digital Pemohon terlebih dahulu sebelum mengajukan ulang.'
+        : ''
+    );
     setApproverSignature('');
     setPanelError(null);
     setFeedback(null);
@@ -175,8 +199,8 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     }
   }, [initialFocusRequestId, currentUser.userId, store.PERMOHONAN]);
 
-  const handleExecuteSupervisorDecision = () => {
-    if (!selectedRequest) return;
+  const handleExecuteSupervisorDecision = async () => {
+    if (!selectedRequest || isSavingDecision) return;
     const perm = validatePermission(currentUser, [
       'PEGAWAI',
       'ATASAN LANGSUNG',
@@ -193,7 +217,18 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
     setPanelError(null);
 
-    if (decisionType === 'SETUJUI' && !hasValidSignature(approverSignature)) {
+    if (decisionType === 'SETUJUI' && !hasValidSignature(selectedRequest.ttdPemohonUrl)) {
+      setPanelError(
+        'Surat ini belum memiliki tanda tangan Pemohon yang sah. Pilih "Minta Revisi" agar Pemohon menandatangani surat terlebih dahulu.'
+      );
+      return;
+    }
+
+    const cleanSig = (approverSignature || '').trim();
+    if (
+      decisionType === 'SETUJUI' &&
+      (!hasValidSignature(cleanSig) || cleanSig.length > MAX_SIGNATURE_DATA_URL_LENGTH)
+    ) {
       const msg =
         'Atasan Langsung wajib membubuhkan tanda tangan digital sebelum menyetujui permohonan.';
       setPanelError(msg);
@@ -206,107 +241,112 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       return;
     }
 
-    const updatedStore = { ...store };
-    const ts = getTimestamp();
+    setIsSavingDecision(true);
+    try {
+      const updatedStore: FullDatabaseStore = {
+        ...store,
+        PERMOHONAN: [...store.PERMOHONAN],
+        PERSETUJUAN: [...store.PERSETUJUAN],
+        NOTIFIKASI: [...store.NOTIFIKASI],
+        LOG_AKTIVITAS: [...store.LOG_AKTIVITAS],
+      };
+      const ts = getTimestamp();
 
-    const nextStatusPermohonan =
-      decisionType === 'SETUJUI'
-        ? 'MENUNGGU PERSETUJUAN MUDIR'
-        : decisionType === 'TOLAK'
-        ? 'DITOLAK ATASAN'
-        : 'PERLU REVISI ATASAN';
+      const nextStatusPermohonan =
+        decisionType === 'SETUJUI'
+          ? 'MENUNGGU PERSETUJUAN MUDIR'
+          : decisionType === 'TOLAK'
+          ? 'DITOLAK ATASAN'
+          : 'PERLU REVISI ATASAN';
 
-    const nextStatusAtasan =
-      decisionType === 'SETUJUI'
-        ? 'DISETUJUI'
-        : decisionType === 'TOLAK'
-        ? 'DITOLAK'
-        : 'REVISI';
+      const nextStatusAtasan =
+        decisionType === 'SETUJUI'
+          ? 'DISETUJUI'
+          : decisionType === 'TOLAK'
+          ? 'DITOLAK'
+          : 'REVISI';
 
-    const nextStatusMudir = decisionType === 'SETUJUI' ? 'MENUNGGU' : 'BELUM DIPROSES';
+      const nextStatusMudir = decisionType === 'SETUJUI' ? 'MENUNGGU' : 'BELUM DIPROSES';
 
-    updatedStore.PERMOHONAN = updatedStore.PERMOHONAN.map((r) =>
-      r.idPermohonan === selectedRequest.idPermohonan
-        ? {
-            ...r,
-            statusPermohonan: nextStatusPermohonan,
-            statusAtasan: nextStatusAtasan,
-            statusMudir: nextStatusMudir,
-            catatanAtasan: catatan.trim() || 'Disetujui oleh Atasan Langsung',
-            ttdAtasanUrl: decisionType === 'SETUJUI' ? approverSignature : r.ttdAtasanUrl,
-            namaAtasan: currentUser.namaPengguna,
-            waktuTtdAtasan: ts,
-          }
-        : r
-    );
-
-    const approvalRecord: ApprovalRecord = {
-      idPersetujuan: `APR-${String(updatedStore.PERSETUJUAN.length + 1).padStart(4, '0')}`,
-      idPermohonan: selectedRequest.idPermohonan,
-      namaPenyetuju: currentUser.namaPengguna,
-      emailPenyetuju: currentUser.email,
-      rolePenyetuju: 'ATASAN LANGSUNG',
-      keputusan: decisionType,
-      catatan: catatan.trim() || 'Disetujui oleh Atasan Langsung',
-      urlTandaTangan:
-        decisionType === 'SETUJUI' && approverSignature && approverSignature.length <= 49000
-          ? approverSignature
-          : '-',
-      waktuPersetujuan: ts,
-    };
-    updatedStore.PERSETUJUAN = [approvalRecord, ...updatedStore.PERSETUJUAN];
-
-    const applicantUser = updatedStore.USERS.find(
-      (u) => u.idPegawai === selectedRequest.idPegawai
-    );
-    if (applicantUser) {
-      createNotification(
-        updatedStore,
-        applicantUser.userId,
-        applicantUser.email,
-        `Keputusan Atasan Langsung: ${decisionType}`,
-        `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh ${currentUser.namaPengguna} (${nextStatusPermohonan}). Catatan: ${catatan || '-'}`,
-        selectedRequest.idPermohonan
+      updatedStore.PERMOHONAN = updatedStore.PERMOHONAN.map((r) =>
+        r.idPermohonan === selectedRequest.idPermohonan
+          ? {
+              ...r,
+              statusPermohonan: nextStatusPermohonan,
+              statusAtasan: nextStatusAtasan,
+              statusMudir: nextStatusMudir,
+              catatanAtasan: catatan.trim() || 'Disetujui oleh Atasan Langsung',
+              ttdAtasanUrl: decisionType === 'SETUJUI' ? cleanSig : r.ttdAtasanUrl,
+              namaAtasan: currentUser.namaPengguna,
+              waktuTtdAtasan: ts,
+            }
+          : r
       );
-    }
 
-    if (decisionType === 'SETUJUI') {
-      const mudirUser = updatedStore.USERS.find(
-        (u) => normalizeUserRole(u.role) === 'MUDIR UNIT'
+      const approvalRecord: ApprovalRecord = {
+        idPersetujuan: generateUniqueApprovalId(selectedRequest.idPermohonan, 'ATASAN'),
+        idPermohonan: selectedRequest.idPermohonan,
+        namaPenyetuju: currentUser.namaPengguna,
+        emailPenyetuju: currentUser.email,
+        rolePenyetuju: 'ATASAN LANGSUNG',
+        keputusan: decisionType,
+        catatan: catatan.trim() || 'Disetujui oleh Atasan Langsung',
+        urlTandaTangan: decisionType === 'SETUJUI' ? cleanSig : '-',
+        waktuPersetujuan: ts,
+      };
+      updatedStore.PERSETUJUAN = [approvalRecord, ...updatedStore.PERSETUJUAN];
+
+      const applicantUser = updatedStore.USERS.find(
+        (u) => u.idPegawai === selectedRequest.idPegawai
       );
-      if (mudirUser) {
+      if (applicantUser) {
         createNotification(
           updatedStore,
-          mudirUser.userId,
-          mudirUser.email,
-          'Menunggu Persetujuan Mudir Unit',
-          `Permohonan ${selectedRequest.nomorPermohonan} (${selectedRequest.namaPegawai}) telah disetujui Atasan Langsung dan menunggu persetujuan Mudir Unit.`,
+          applicantUser.userId,
+          applicantUser.email,
+          `Keputusan Atasan Langsung: ${decisionType}`,
+          `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh ${currentUser.namaPengguna} (${nextStatusPermohonan}). Catatan: ${catatan || '-'}`,
           selectedRequest.idPermohonan
         );
       }
-    }
 
-    recordActivity(
-      updatedStore,
-      currentUser,
-      `KEPUTUSAN_ATASAN_${decisionType}`,
-      'PERSETUJUAN',
-      selectedRequest.nomorPermohonan,
-      `Atasan Langsung memberikan keputusan ${decisionType} pada permohonan ${selectedRequest.nomorPermohonan}`
-    );
-
-    saveDatabase(updatedStore);
-    onStoreUpdate(updatedStore);
-    const updatedReqObj = updatedStore.PERMOHONAN.find(
-      (r) => r.idPermohonan === selectedRequest.idPermohonan
-    );
-    setSelectedRequest(null);
-
-    if (updatedReqObj) {
       if (decisionType === 'SETUJUI') {
-        const applicantEmp = updatedStore.MASTER_PEGAWAI.find(
-          (e) => e.idPegawai === updatedReqObj.idPegawai
+        const mudirUser = updatedStore.USERS.find(
+          (u) => normalizeUserRole(u.role) === 'MUDIR UNIT'
         );
+        if (mudirUser) {
+          createNotification(
+            updatedStore,
+            mudirUser.userId,
+            mudirUser.email,
+            'Menunggu Persetujuan Mudir Unit',
+            `Permohonan ${selectedRequest.nomorPermohonan} (${selectedRequest.namaPegawai}) telah disetujui Atasan Langsung dan menunggu persetujuan Mudir Unit.`,
+            selectedRequest.idPermohonan
+          );
+        }
+      }
+
+      recordActivity(
+        updatedStore,
+        currentUser,
+        `KEPUTUSAN_ATASAN_${decisionType}`,
+        'PERSETUJUAN',
+        selectedRequest.nomorPermohonan,
+        `Atasan Langsung memberikan keputusan ${decisionType} pada permohonan ${selectedRequest.nomorPermohonan}`
+      );
+
+      await saveDatabaseAsync(updatedStore);
+      onStoreUpdate(updatedStore);
+      const updatedReqObj = updatedStore.PERMOHONAN.find(
+        (r) => r.idPermohonan === selectedRequest.idPermohonan
+      );
+      setSelectedRequest(null);
+
+      if (updatedReqObj) {
+        if (decisionType === 'SETUJUI') {
+          const applicantEmp = updatedStore.MASTER_PEGAWAI.find(
+            (e) => e.idPegawai === updatedReqObj.idPegawai
+          );
         const mudirEmp =
           updatedStore.MASTER_PEGAWAI.find(
             (e) =>
@@ -363,10 +403,13 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
             : `Keputusan Atasan (${decisionType}) untuk ${updatedReqObj.nomorPermohonan} berhasil disimpan.`,
       });
     }
+    } finally {
+      setIsSavingDecision(false);
+    }
   };
 
-  const handleExecuteMudirDecision = () => {
-    if (!selectedRequest) return;
+  const handleExecuteMudirDecision = async () => {
+    if (!selectedRequest || isSavingDecision) return;
     const perm = validatePermission(currentUser, [
       'PEGAWAI',
       'ATASAN LANGSUNG',
@@ -383,7 +426,11 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
     setPanelError(null);
 
-    if (decisionType === 'SETUJUI' && !hasValidSignature(approverSignature)) {
+    const cleanSig = (approverSignature || '').trim();
+    if (
+      decisionType === 'SETUJUI' &&
+      (!hasValidSignature(cleanSig) || cleanSig.length > MAX_SIGNATURE_DATA_URL_LENGTH)
+    ) {
       const msg =
         'Mudir Unit wajib membubuhkan tanda tangan digital sebelum menyetujui dan menerbitkan PDF resmi.';
       setPanelError(msg);
@@ -396,171 +443,180 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       return;
     }
 
-    const updatedStore = { ...store };
-    const ts = getTimestamp();
-
-    const nextStatusPermohonan =
-      decisionType === 'SETUJUI'
-        ? 'DISETUJUI'
-        : decisionType === 'TOLAK'
-        ? 'DITOLAK MUDIR'
-        : 'PERLU REVISI MUDIR';
-
-    const nextStatusMudir =
-      decisionType === 'SETUJUI'
-        ? 'DISETUJUI'
-        : decisionType === 'TOLAK'
-        ? 'DITOLAK'
-        : 'REVISI';
-
-    const pdfFilename = formatOfficialPdfFilename(selectedRequest);
-    const generatedDrivePdfUrl =
-      decisionType === 'SETUJUI' ? ARSIP_IZIN_ISO_FOLDER_URL : '-';
-
-    updatedStore.PERMOHONAN = updatedStore.PERMOHONAN.map((r) =>
-      r.idPermohonan === selectedRequest.idPermohonan
-        ? {
-            ...r,
-            statusPermohonan: nextStatusPermohonan,
-            statusMudir: nextStatusMudir,
-            catatanMudir: catatan.trim() || 'Disetujui oleh Mudir Unit',
-            ttdMudirUrl: decisionType === 'SETUJUI' ? approverSignature : r.ttdMudirUrl,
-            namaMudir: currentUser.namaPengguna,
-            waktuTtdMudir: ts,
-            urlPdf: generatedDrivePdfUrl,
-            tanggalDisetujui: decisionType === 'SETUJUI' ? ts : '-',
-          }
-        : r
-    );
-
-    const approvalRecord: ApprovalRecord = {
-      idPersetujuan: `APR-${String(updatedStore.PERSETUJUAN.length + 1).padStart(4, '0')}`,
-      idPermohonan: selectedRequest.idPermohonan,
-      namaPenyetuju: currentUser.namaPengguna,
-      emailPenyetuju: currentUser.email,
-      rolePenyetuju: 'MUDIR UNIT',
-      keputusan: decisionType,
-      catatan: catatan.trim() || 'Disetujui oleh Mudir Unit',
-      urlTandaTangan:
-        decisionType === 'SETUJUI' && approverSignature && approverSignature.length <= 49000
-          ? approverSignature
-          : '-',
-      waktuPersetujuan: ts,
-    };
-    updatedStore.PERSETUJUAN = [approvalRecord, ...updatedStore.PERSETUJUAN];
-
-    if (decisionType === 'SETUJUI') {
-      const archiveEntry: DocumentArchive = {
-        idDokumen: `DOC-${String(updatedStore.ARSIP_DOKUMEN.length + 1).padStart(4, '0')}`,
-        idPermohonan: selectedRequest.idPermohonan,
-        nomorPermohonan: selectedRequest.nomorPermohonan,
-        namaPegawai: selectedRequest.namaPegawai,
-        namaFile: pdfFilename,
-        urlGoogleDrive: generatedDrivePdfUrl,
-        jenisDokumen: 'FORMULIR_PDF',
-        tanggalArsip: ts,
+    setIsSavingDecision(true);
+    try {
+      const updatedStore: FullDatabaseStore = {
+        ...store,
+        PERMOHONAN: [...store.PERMOHONAN],
+        PERSETUJUAN: [...store.PERSETUJUAN],
+        ARSIP_DOKUMEN: [...store.ARSIP_DOKUMEN],
+        NOTIFIKASI: [...store.NOTIFIKASI],
+        LOG_AKTIVITAS: [...store.LOG_AKTIVITAS],
       };
-      updatedStore.ARSIP_DOKUMEN = [archiveEntry, ...updatedStore.ARSIP_DOKUMEN];
+      const ts = getTimestamp();
 
-      const sdmUsers = updatedStore.USERS.filter(
-        (u) => normalizeUserRole(u.role) === 'ADMIN SDM'
-      );
-      sdmUsers.forEach((sdm) => {
-        createNotification(
-          updatedStore,
-          sdm.userId,
-          sdm.email,
-          'Permohonan Disetujui Mudir — Siap Diarsipkan SDM',
-          `Permohonan ${selectedRequest.nomorPermohonan} (${selectedRequest.namaPegawai}) telah disetujui Mudir Unit.`,
-          selectedRequest.idPermohonan
-        );
-      });
-    }
-
-    const applicantUser = updatedStore.USERS.find(
-      (u) => u.idPegawai === selectedRequest.idPegawai
-    );
-    if (applicantUser) {
-      createNotification(
-        updatedStore,
-        applicantUser.userId,
-        applicantUser.email,
-        `Keputusan Mudir Unit: ${decisionType}`,
+      const nextStatusPermohonan =
         decisionType === 'SETUJUI'
-          ? `Permohonan ${selectedRequest.nomorPermohonan} telah DISETUJUI oleh Mudir Unit. PDF resmi siap diunduh.`
-          : `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh Mudir Unit (${nextStatusPermohonan}). Catatan: ${catatan}`,
-        selectedRequest.idPermohonan
-      );
-    }
+          ? 'DISETUJUI'
+          : decisionType === 'TOLAK'
+          ? 'DITOLAK MUDIR'
+          : 'PERLU REVISI MUDIR';
 
-    recordActivity(
-      updatedStore,
-      currentUser,
-      `KEPUTUSAN_MUDIR_${decisionType}`,
-      'PERSETUJUAN',
-      selectedRequest.nomorPermohonan,
-      `Mudir Unit memberikan keputusan ${decisionType} pada permohonan ${selectedRequest.nomorPermohonan}`
-    );
+      const nextStatusMudir =
+        decisionType === 'SETUJUI'
+          ? 'DISETUJUI'
+          : decisionType === 'TOLAK'
+          ? 'DITOLAK'
+          : 'REVISI';
 
-    saveDatabase(updatedStore);
-    onStoreUpdate(updatedStore);
-    const updatedReqObj = updatedStore.PERMOHONAN.find(
-      (r) => r.idPermohonan === selectedRequest.idPermohonan
-    );
-    setSelectedRequest(null);
+      const pdfFilename = formatOfficialPdfFilename(selectedRequest);
+      const generatedDrivePdfUrl =
+        decisionType === 'SETUJUI' ? ARSIP_IZIN_ISO_FOLDER_URL : '-';
 
-    if (updatedReqObj) {
-      if (decisionType === 'SETUJUI') {
-        const applicantEmp = updatedStore.MASTER_PEGAWAI.find(
-          (e) => e.idPegawai === updatedReqObj.idPegawai
-        );
-
-        const waMsgToApplicant = generateApprovalResultMessageToApplicant(
-          updatedReqObj,
-          'SETUJUI'
-        );
-        const waUrlToApplicant = formatWhatsAppUrl(
-          applicantEmp?.nomorTelepon && applicantEmp.nomorTelepon !== '-'
-            ? applicantEmp.nomorTelepon
-            : '',
-          waMsgToApplicant
-        );
-        const a = document.createElement('a');
-        a.href = waUrlToApplicant;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        try {
-          const pdfBase64 = generateOfficialLeavePDF(updatedReqObj, applicantEmp, 'base64');
-          uploadPdfToGasDriveFolder(updatedStore, updatedReqObj, pdfBase64, pdfFilename).then(
-            (driveRes) => {
-              onStoreUpdate(driveRes.updatedStore);
+      updatedStore.PERMOHONAN = updatedStore.PERMOHONAN.map((r) =>
+        r.idPermohonan === selectedRequest.idPermohonan
+          ? {
+              ...r,
+              statusPermohonan: nextStatusPermohonan,
+              statusMudir: nextStatusMudir,
+              catatanMudir: catatan.trim() || 'Disetujui oleh Mudir Unit',
+              ttdMudirUrl: decisionType === 'SETUJUI' ? cleanSig : r.ttdMudirUrl,
+              namaMudir: currentUser.namaPengguna,
+              waktuTtdMudir: ts,
+              urlPdf: generatedDrivePdfUrl,
+              tanggalDisetujui: decisionType === 'SETUJUI' ? ts : '-',
             }
+          : r
+      );
+
+      const approvalRecord: ApprovalRecord = {
+        idPersetujuan: generateUniqueApprovalId(selectedRequest.idPermohonan, 'MUDIR'),
+        idPermohonan: selectedRequest.idPermohonan,
+        namaPenyetuju: currentUser.namaPengguna,
+        emailPenyetuju: currentUser.email,
+        rolePenyetuju: 'MUDIR UNIT',
+        keputusan: decisionType,
+        catatan: catatan.trim() || 'Disetujui oleh Mudir Unit',
+        urlTandaTangan: decisionType === 'SETUJUI' ? cleanSig : '-',
+        waktuPersetujuan: ts,
+      };
+      updatedStore.PERSETUJUAN = [approvalRecord, ...updatedStore.PERSETUJUAN];
+
+      if (decisionType === 'SETUJUI') {
+        const archiveEntry: DocumentArchive = {
+          idDokumen: `DOC-${Date.now()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+          idPermohonan: selectedRequest.idPermohonan,
+          nomorPermohonan: selectedRequest.nomorPermohonan,
+          namaPegawai: selectedRequest.namaPegawai,
+          namaFile: pdfFilename,
+          urlGoogleDrive: generatedDrivePdfUrl,
+          jenisDokumen: 'FORMULIR_PDF',
+          tanggalArsip: ts,
+        };
+        updatedStore.ARSIP_DOKUMEN = [archiveEntry, ...updatedStore.ARSIP_DOKUMEN];
+
+        const sdmUsers = updatedStore.USERS.filter(
+          (u) => normalizeUserRole(u.role) === 'ADMIN SDM'
+        );
+        sdmUsers.forEach((sdm) => {
+          createNotification(
+            updatedStore,
+            sdm.userId,
+            sdm.email,
+            'Permohonan Disetujui Mudir — Siap Diarsipkan SDM',
+            `Permohonan ${selectedRequest.nomorPermohonan} (${selectedRequest.namaPegawai}) telah disetujui Mudir Unit.`,
+            selectedRequest.idPermohonan
           );
-        } catch {
-          // fallback folder Arsip izin ISO
-        }
+        });
       }
 
-      triggerWhatsAppAutomation(
-        updatedStore,
-        updatedReqObj,
-        'KEPUTUSAN_MUDIR',
-        currentUser
-      ).then(() => {
-        onStoreUpdate({ ...updatedStore });
-      });
-
-      setFeedback({
-        type: 'success',
-        text:
+      const applicantUser = updatedStore.USERS.find(
+        (u) => u.idPegawai === selectedRequest.idPegawai
+      );
+      if (applicantUser) {
+        createNotification(
+          updatedStore,
+          applicantUser.userId,
+          applicantUser.email,
+          `Keputusan Mudir Unit: ${decisionType}`,
           decisionType === 'SETUJUI'
-            ? `Permohonan ${updatedReqObj.nomorPermohonan} disetujui, PDF resmi diterbitkan ke "${ARSIP_IZIN_ISO_FOLDER_NAME}", dan WA ke Pegawai dibuka.`
-            : `Keputusan Mudir (${decisionType}) untuk ${updatedReqObj.nomorPermohonan} berhasil disimpan.`,
-      });
+            ? `Permohonan ${selectedRequest.nomorPermohonan} telah DISETUJUI oleh Mudir Unit. PDF resmi siap diunduh.`
+            : `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh Mudir Unit (${nextStatusPermohonan}). Catatan: ${catatan}`,
+          selectedRequest.idPermohonan
+        );
+      }
+
+      recordActivity(
+        updatedStore,
+        currentUser,
+        `KEPUTUSAN_MUDIR_${decisionType}`,
+        'PERSETUJUAN',
+        selectedRequest.nomorPermohonan,
+        `Mudir Unit memberikan keputusan ${decisionType} pada permohonan ${selectedRequest.nomorPermohonan}`
+      );
+
+      await saveDatabaseAsync(updatedStore);
+      onStoreUpdate(updatedStore);
+      const updatedReqObj = updatedStore.PERMOHONAN.find(
+        (r) => r.idPermohonan === selectedRequest.idPermohonan
+      );
+      setSelectedRequest(null);
+
+      if (updatedReqObj) {
+        if (decisionType === 'SETUJUI') {
+          const applicantEmp = updatedStore.MASTER_PEGAWAI.find(
+            (e) => e.idPegawai === updatedReqObj.idPegawai
+          );
+
+          const waMsgToApplicant = generateApprovalResultMessageToApplicant(
+            updatedReqObj,
+            'SETUJUI'
+          );
+          const waUrlToApplicant = formatWhatsAppUrl(
+            applicantEmp?.nomorTelepon && applicantEmp.nomorTelepon !== '-'
+              ? applicantEmp.nomorTelepon
+              : '',
+            waMsgToApplicant
+          );
+          const a = document.createElement('a');
+          a.href = waUrlToApplicant;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+
+          try {
+            const pdfBase64 = generateOfficialLeavePDF(updatedReqObj, applicantEmp, 'base64');
+            uploadPdfToGasDriveFolder(updatedStore, updatedReqObj, pdfBase64, pdfFilename).then(
+              (driveRes) => {
+                onStoreUpdate(driveRes.updatedStore);
+              }
+            );
+          } catch {
+            // fallback folder Arsip izin ISO
+          }
+        }
+
+        triggerWhatsAppAutomation(
+          updatedStore,
+          updatedReqObj,
+          'KEPUTUSAN_MUDIR',
+          currentUser
+        ).then(() => {
+          onStoreUpdate({ ...updatedStore });
+        });
+
+        setFeedback({
+          type: 'success',
+          text:
+            decisionType === 'SETUJUI'
+              ? `Permohonan ${updatedReqObj.nomorPermohonan} disetujui, PDF resmi diterbitkan ke "${ARSIP_IZIN_ISO_FOLDER_NAME}", dan WA ke Pegawai dibuka.`
+              : `Keputusan Mudir (${decisionType}) untuk ${updatedReqObj.nomorPermohonan} berhasil disimpan.`,
+        });
+      }
+    } finally {
+      setIsSavingDecision(false);
     }
   };
 
@@ -761,31 +817,53 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
             )}
           </div>
 
+          {isSelectedMissingPemohonSig && (
+            <div className="px-3.5 py-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+              <span>
+                <strong>Perhatian Audit TTD:</strong> Surat ini belum memiliki tanda tangan digital Pemohon. Persetujuan (<strong>Setujui</strong>) dikunci — gunakan <strong>Minta Revisi</strong> atau <strong>Tolak</strong> agar Pemohon melengkapi tanda tangan terlebih dahulu.
+              </span>
+            </div>
+          )}
+
           {/* Pilihan Keputusan */}
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-slate-700">Keputusan</label>
             <div className="inline-flex flex-wrap gap-1.5">
-              {(['SETUJUI', 'MINTA REVISI', 'TOLAK'] as const).map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => {
-                    setDecisionType(opt);
-                    setPanelError(null);
-                  }}
-                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
-                    decisionType === opt
-                      ? opt === 'SETUJUI'
-                        ? 'bg-emerald-700 text-white border-emerald-700'
-                        : opt === 'MINTA REVISI'
-                        ? 'bg-amber-600 text-white border-amber-600'
-                        : 'bg-red-600 text-white border-red-600'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  {opt === 'SETUJUI' ? 'Setujui' : opt === 'MINTA REVISI' ? 'Minta Revisi' : 'Tolak'}
-                </button>
-              ))}
+              {(['SETUJUI', 'MINTA REVISI', 'TOLAK'] as const).map((opt) => {
+                const blockedSetujui = opt === 'SETUJUI' && isSelectedMissingPemohonSig;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    disabled={blockedSetujui}
+                    onClick={() => {
+                      if (blockedSetujui) return;
+                      setDecisionType(opt);
+                      setPanelError(null);
+                    }}
+                    className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                      blockedSetujui
+                        ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                        : decisionType === opt
+                        ? opt === 'SETUJUI'
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : opt === 'MINTA REVISI'
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-red-600 text-white border-red-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {opt === 'SETUJUI'
+                      ? blockedSetujui
+                        ? 'Setujui (Terkunci: Pemohon Belum TTD)'
+                        : 'Setujui'
+                      : opt === 'MINTA REVISI'
+                      ? 'Minta Revisi'
+                      : 'Tolak'}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -858,17 +936,22 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
               <button
                 type="button"
                 disabled={isApprovalSubmitLocked}
-                onClick={handleExecuteSupervisorDecision}
+                onClick={() => void handleExecuteSupervisorDecision()}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
                   isApprovalSubmitLocked
                     ? 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
                     : 'text-white bg-emerald-700 hover:bg-emerald-800'
                 }`}
               >
-                {isApprovalSubmitLocked ? (
+                {isSavingDecision ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Menyimpan...
+                  </>
+                ) : isApprovalSubmitLocked ? (
                   <>
                     <Lock className="w-3.5 h-3.5" />
-                    Tanda Tangan Dulu
+                    {isSelectedMissingPemohonSig ? 'Pemohon Belum TTD' : 'Tanda Tangan Dulu'}
                   </>
                 ) : decisionType === 'SETUJUI' ? (
                   'Simpan TTD & Teruskan ke WA Mudir'
@@ -880,14 +963,19 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
               <button
                 type="button"
                 disabled={isApprovalSubmitLocked}
-                onClick={handleExecuteMudirDecision}
+                onClick={() => void handleExecuteMudirDecision()}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
                   isApprovalSubmitLocked
                     ? 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
                     : 'text-white bg-emerald-700 hover:bg-emerald-800'
                 }`}
               >
-                {isApprovalSubmitLocked ? (
+                {isSavingDecision ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Menyimpan...
+                  </>
+                ) : isApprovalSubmitLocked ? (
                   <>
                     <Lock className="w-3.5 h-3.5" />
                     Tanda Tangan Dulu

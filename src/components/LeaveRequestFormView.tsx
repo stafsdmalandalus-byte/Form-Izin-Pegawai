@@ -10,13 +10,19 @@ import {
   createNotification,
   FullDatabaseStore,
   generateRequestNumber,
+  generateUniqueApprovalId,
   getPesantrenHolidays,
   getTimestamp,
   normalizeUserRole,
   recordActivity,
   saveDatabase,
+  saveDatabaseAsync,
 } from '../services/databaseService';
-import { SignaturePad, hasValidSignature } from './SignaturePad';
+import {
+  SignaturePad,
+  hasValidSignature,
+  MAX_SIGNATURE_DATA_URL_LENGTH,
+} from './SignaturePad';
 import { OfficialLetterPaper } from './OfficialFormModal';
 import {
   formatWhatsAppUrl,
@@ -36,6 +42,7 @@ import {
   ChevronDown,
   ChevronUp,
   X,
+  Loader2,
 } from 'lucide-react';
 
 interface LeaveRequestFormViewProps {
@@ -91,8 +98,8 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   const [lampiranName, setLampiranName] = useState<string>(
     editingRequest?.lampiran && editingRequest.lampiran !== '-' ? editingRequest.lampiran : ''
   );
-  const [applicantSignature, setApplicantSignature] = useState<string>(
-    editingRequest?.ttdPemohonUrl || ''
+  const [applicantSignature, setApplicantSignature] = useState<string>(() =>
+    hasValidSignature(editingRequest?.ttdPemohonUrl) ? editingRequest!.ttdPemohonUrl! : ''
   );
 
   const [idPegawaiPengganti, setIdPegawaiPengganti] = useState<string>(
@@ -118,11 +125,14 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
     )
   );
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [signatureHighlightError, setSignatureHighlightError] = useState(false);
   const signatureSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const isApplicantSigned = hasValidSignature(applicantSignature);
+  const isApplicantSigned =
+    hasValidSignature(applicantSignature) &&
+    applicantSignature.length <= MAX_SIGNATURE_DATA_URL_LENGTH;
 
   const colleagueOptions = useMemo(() => {
     const activeList = store.MASTER_PEGAWAI.filter(
@@ -336,157 +346,181 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
 
   const handleDirectSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!validateBeforeSubmit()) return;
-    handleFinalSubmit();
+    void handleFinalSubmit();
   };
 
-  const handleFinalSubmit = () => {
-    if (!isApplicantSigned) {
+  const handleFinalSubmit = async () => {
+    if (isSubmitting) return;
+    const cleanSignature = (applicantSignature || '').trim();
+    if (!hasValidSignature(cleanSignature) || cleanSignature.length > MAX_SIGNATURE_DATA_URL_LENGTH) {
       setShowConfirmModal(false);
       setSignatureHighlightError(true);
-      setErrorMsg('Tanda tangan digital Pemohon wajib diisi sebelum mengirim.');
+      setErrorMsg(
+        'Tanda tangan digital Pemohon wajib dibubuhkan dengan sah sebelum permohonan dapat dikirim ke Atasan Langsung.'
+      );
       signatureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
 
-    const updatedStore = { ...store };
-    const ts = getTimestamp();
-    const nomor = editingRequest?.nomorPermohonan || generateRequestNumber(updatedStore);
-    const idPermohonan = editingRequest?.idPermohonan || `REQ-${Date.now()}`;
+    setIsSubmitting(true);
+    setErrorMsg(null);
 
-    const submittedReq: LeaveRequest = {
-      idPermohonan,
-      nomorPermohonan: nomor,
-      idPegawai: linkedEmployee.idPegawai,
-      namaPegawai: linkedEmployee.namaLengkap,
-      nip: linkedEmployee.nip,
-      bidang: linkedEmployee.bidang,
-      bagian: linkedEmployee.bagian,
-      jabatan: linkedEmployee.jabatan,
-      unit: linkedEmployee.unit,
-      jenisPermohonan,
-      kategoriKeperluan,
-      tanggalMulai,
-      tanggalSelesai,
-      jumlahHari: calculatedJumlahHari,
-      alasan: alasan.trim(),
-      keteranganTambahan: buildCombinedKeterangan(),
-      lampiran: lampiranName || '-',
-      tanggalPengajuan: ts,
-      statusPermohonan: 'MENUNGGU PERSETUJUAN ATASAN',
-      statusAtasan: 'MENUNGGU',
-      statusMudir: 'BELUM DIPROSES',
-      catatanAtasan: editingRequest?.catatanAtasan || '-',
-      catatanMudir: editingRequest?.catatanMudir || '-',
-      catatanSdm: editingRequest?.catatanSdm || '-',
-      urlPdf: '-',
-      tanggalDisetujui: '-',
-      tanggalDiarsipkan: '-',
-      ttdPemohonUrl: applicantSignature,
-      waktuTtdPemohon: ts,
-      ttdAtasanUrl: editingRequest?.ttdAtasanUrl,
-      namaAtasan: editingRequest?.namaAtasan,
-      waktuTtdAtasan: editingRequest?.waktuTtdAtasan,
-      ttdMudirUrl: editingRequest?.ttdMudirUrl,
-      namaMudir: editingRequest?.namaMudir,
-      waktuTtdMudir: editingRequest?.waktuTtdMudir,
-      idPegawaiPengganti: selectedSubstituteEmployee?.idPegawai || '-',
-      namaPegawaiPengganti: selectedSubstituteEmployee?.namaLengkap || '-',
-      noWaPegawaiPengganti:
-        noWaPegawaiPengganti.trim() || selectedSubstituteEmployee?.nomorTelepon || '-',
-      catatanDelegasiTugas: catatanDelegasiTugas.trim() || '-',
-    };
+    try {
+      const updatedStore: FullDatabaseStore = {
+        ...store,
+        PERMOHONAN: [...store.PERMOHONAN],
+        PERSETUJUAN: [...store.PERSETUJUAN],
+        NOTIFIKASI: [...store.NOTIFIKASI],
+        LOG_AKTIVITAS: [...store.LOG_AKTIVITAS],
+      };
+      const ts = getTimestamp();
+      const nomor = editingRequest?.nomorPermohonan || generateRequestNumber(updatedStore);
+      const idPermohonan = editingRequest?.idPermohonan || `REQ-${Date.now()}`;
 
-    if (editingRequest) {
-      updatedStore.PERMOHONAN = updatedStore.PERMOHONAN.map((r) =>
-        r.idPermohonan === editingRequest.idPermohonan ? submittedReq : r
-      );
-    } else {
-      updatedStore.PERMOHONAN = [submittedReq, ...updatedStore.PERMOHONAN];
-    }
+      const submittedReq: LeaveRequest = {
+        idPermohonan,
+        nomorPermohonan: nomor,
+        idPegawai: linkedEmployee.idPegawai,
+        namaPegawai: linkedEmployee.namaLengkap,
+        nip: linkedEmployee.nip,
+        bidang: linkedEmployee.bidang,
+        bagian: linkedEmployee.bagian,
+        jabatan: linkedEmployee.jabatan,
+        unit: linkedEmployee.unit,
+        jenisPermohonan,
+        kategoriKeperluan,
+        tanggalMulai,
+        tanggalSelesai,
+        jumlahHari: calculatedJumlahHari,
+        alasan: alasan.trim(),
+        keteranganTambahan: buildCombinedKeterangan(),
+        lampiran: lampiranName || '-',
+        tanggalPengajuan: ts,
+        statusPermohonan: 'MENUNGGU PERSETUJUAN ATASAN',
+        statusAtasan: 'MENUNGGU',
+        statusMudir: 'BELUM DIPROSES',
+        catatanAtasan: editingRequest?.catatanAtasan || '-',
+        catatanMudir: editingRequest?.catatanMudir || '-',
+        catatanSdm: editingRequest?.catatanSdm || '-',
+        urlPdf: '-',
+        tanggalDisetujui: '-',
+        tanggalDiarsipkan: '-',
+        ttdPemohonUrl: cleanSignature,
+        waktuTtdPemohon: ts,
+        ttdAtasanUrl: editingRequest?.ttdAtasanUrl,
+        namaAtasan: editingRequest?.namaAtasan,
+        waktuTtdAtasan: editingRequest?.waktuTtdAtasan,
+        ttdMudirUrl: editingRequest?.ttdMudirUrl,
+        namaMudir: editingRequest?.namaMudir,
+        waktuTtdMudir: editingRequest?.waktuTtdMudir,
+        idPegawaiPengganti: selectedSubstituteEmployee?.idPegawai || '-',
+        namaPegawaiPengganti: selectedSubstituteEmployee?.namaLengkap || '-',
+        noWaPegawaiPengganti:
+          noWaPegawaiPengganti.trim() || selectedSubstituteEmployee?.nomorTelepon || '-',
+        catatanDelegasiTugas: catatanDelegasiTugas.trim() || '-',
+      };
 
-    const approvalEntry: ApprovalRecord = {
-      idPersetujuan: `APR-${String(updatedStore.PERSETUJUAN.length + 1).padStart(4, '0')}`,
-      idPermohonan,
-      namaPenyetuju: linkedEmployee.namaLengkap,
-      emailPenyetuju: linkedEmployee.email,
-      rolePenyetuju: normalizeUserRole(currentUser.role),
-      keputusan: 'PENGAJUAN',
-      catatan: 'Pengajuan permohonan ditandatangani oleh pemohon.',
-      urlTandaTangan:
-        applicantSignature && applicantSignature.length <= 49000
-          ? applicantSignature
-          : '-',
-      waktuPersetujuan: ts,
-    };
-    updatedStore.PERSETUJUAN = [approvalEntry, ...updatedStore.PERSETUJUAN];
+      if (editingRequest) {
+        updatedStore.PERMOHONAN = updatedStore.PERMOHONAN.map((r) =>
+          r.idPermohonan === editingRequest.idPermohonan ? submittedReq : r
+        );
+      } else {
+        updatedStore.PERMOHONAN = [submittedReq, ...updatedStore.PERMOHONAN];
+      }
 
-    createNotification(
-      updatedStore,
-      currentUser.userId,
-      currentUser.email,
-      'Permohonan Berhasil Dikirim',
-      `Permohonan ${nomor} (${kategoriKeperluan}) telah dikirim dan menunggu persetujuan Atasan Langsung.`,
-      idPermohonan
-    );
+      const approvalEntry: ApprovalRecord = {
+        idPersetujuan: generateUniqueApprovalId(idPermohonan, 'PEMOHON'),
+        idPermohonan,
+        namaPenyetuju: linkedEmployee.namaLengkap,
+        emailPenyetuju: linkedEmployee.email,
+        rolePenyetuju: normalizeUserRole(currentUser.role),
+        keputusan: 'PENGAJUAN',
+        catatan: 'Pengajuan permohonan ditandatangani oleh pemohon.',
+        urlTandaTangan: cleanSignature,
+        waktuPersetujuan: ts,
+      };
+      updatedStore.PERSETUJUAN = [approvalEntry, ...updatedStore.PERSETUJUAN];
 
-    const supervisorUser = updatedStore.USERS.find(
-      (u) =>
-        u.idPegawai === linkedEmployee.idAtasanLangsung ||
-        normalizeUserRole(u.role) === 'ATASAN LANGSUNG'
-    );
-    if (supervisorUser) {
       createNotification(
         updatedStore,
-        supervisorUser.userId,
-        supervisorUser.email,
-        'Permohonan Baru Menunggu Persetujuan',
-        `${linkedEmployee.namaLengkap} mengajukan ${jenisPermohonan} (${kategoriKeperluan}) nomor ${nomor}.`,
+        currentUser.userId,
+        currentUser.email,
+        'Permohonan Berhasil Dikirim',
+        `Permohonan ${nomor} (${kategoriKeperluan}) telah dikirim dan menunggu persetujuan Atasan Langsung.`,
         idPermohonan
       );
+
+      const supervisorUser = updatedStore.USERS.find(
+        (u) =>
+          u.idPegawai === linkedEmployee.idAtasanLangsung ||
+          normalizeUserRole(u.role) === 'ATASAN LANGSUNG'
+      );
+      if (supervisorUser) {
+        createNotification(
+          updatedStore,
+          supervisorUser.userId,
+          supervisorUser.email,
+          'Permohonan Baru Menunggu Persetujuan',
+          `${linkedEmployee.namaLengkap} mengajukan ${jenisPermohonan} (${kategoriKeperluan}) nomor ${nomor}.`,
+          idPermohonan
+        );
+      }
+
+      recordActivity(
+        updatedStore,
+        currentUser,
+        'KIRIM_PERMOHONAN',
+        'PERMOHONAN',
+        nomor,
+        `Mengirim permohonan ${jenisPermohonan} - ${kategoriKeperluan} (${calculatedJumlahHari})`
+      );
+
+      // Tunggu penyimpanan ke Server & Google Spreadsheet selesai dulu sebelum membuka WA di HP
+      // agar tanda tangan digital Pemohon tidak pernah terputus saat tab browser berpindah ke WhatsApp.
+      const saveRes = await saveDatabaseAsync(updatedStore);
+      if (saveRes.error) {
+        setShowConfirmModal(false);
+        setSignatureHighlightError(true);
+        setErrorMsg(saveRes.error);
+        return;
+      }
+
+      onStoreUpdate(updatedStore);
+      setShowConfirmModal(false);
+
+      triggerWhatsAppAutomation(
+        updatedStore,
+        submittedReq,
+        'PERMOHONAN_BARU',
+        currentUser,
+        supervisorWaPhone || supervisorEmployee?.nomorTelepon
+      ).then(() => {
+        onStoreUpdate({ ...updatedStore });
+      });
+
+      const waMessage = generateFollowUpMessageText(
+        submittedReq,
+        'ATASAN LANGSUNG',
+        supervisorEmployee
+      );
+      const waUrl = formatWhatsAppUrl(
+        supervisorWaPhone || supervisorEmployee?.nomorTelepon,
+        waMessage
+      );
+      const a = document.createElement('a');
+      a.href = waUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      onSuccessNavigate();
+    } finally {
+      setIsSubmitting(false);
     }
-
-    recordActivity(
-      updatedStore,
-      currentUser,
-      'KIRIM_PERMOHONAN',
-      'PERMOHONAN',
-      nomor,
-      `Mengirim permohonan ${jenisPermohonan} - ${kategoriKeperluan} (${calculatedJumlahHari})`
-    );
-
-    saveDatabase(updatedStore);
-    onStoreUpdate(updatedStore);
-    setShowConfirmModal(false);
-
-    triggerWhatsAppAutomation(
-      updatedStore,
-      submittedReq,
-      'PERMOHONAN_BARU',
-      currentUser,
-      supervisorWaPhone || supervisorEmployee?.nomorTelepon
-    ).then(() => {
-      onStoreUpdate({ ...updatedStore });
-    });
-
-    const waMessage = generateFollowUpMessageText(
-      submittedReq,
-      'ATASAN LANGSUNG',
-      supervisorEmployee
-    );
-    const waUrl = formatWhatsAppUrl(
-      supervisorWaPhone || supervisorEmployee?.nomorTelepon,
-      waMessage
-    );
-    const a = document.createElement('a');
-    a.href = waUrl;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-
-    onSuccessNavigate();
   };
 
   return (
@@ -798,14 +832,19 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
           </button>
           <button
             type="submit"
-            disabled={!isApplicantSigned}
+            disabled={!isApplicantSigned || isSubmitting}
             className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-lg transition-colors ${
-              isApplicantSigned
+              isApplicantSigned && !isSubmitting
                 ? 'text-white bg-emerald-700 hover:bg-emerald-800'
                 : 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
             }`}
           >
-            {isApplicantSigned ? (
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Menyimpan TTD &amp; Mengirim...
+              </>
+            ) : isApplicantSigned ? (
               <>
                 <Send className="w-3.5 h-3.5" />
                 Kirim &amp; Buka WA Atasan
@@ -947,16 +986,25 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
               </button>
               <button
                 type="button"
-                disabled={!isApplicantSigned}
-                onClick={handleFinalSubmit}
+                disabled={!isApplicantSigned || isSubmitting}
+                onClick={() => void handleFinalSubmit()}
                 className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 ${
-                  isApplicantSigned
+                  isApplicantSigned && !isSubmitting
                     ? 'text-white bg-emerald-700 hover:bg-emerald-800'
                     : 'text-slate-400 bg-slate-200 cursor-not-allowed'
                 }`}
               >
-                <Send className="w-3.5 h-3.5" />
-                Kirim &amp; Buka WA Atasan
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Menyimpan TTD...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    Kirim &amp; Buka WA Atasan
+                  </>
+                )}
               </button>
             </div>
           </div>

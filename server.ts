@@ -177,11 +177,10 @@ async function sendViaThirdPartyGateway(
   };
 }
 
-async function startServer() {
-  const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '15mb' }));
 
   // Endpoint 0A: Cek status koneksi GAS_WEB_APP_URL di sisi server
   app.get('/api/gas/status', async (_req: Request, res: Response) => {
@@ -237,9 +236,13 @@ async function startServer() {
         source: result.source,
         skippedBootstrapOverwrite: Boolean(result.skippedBootstrapOverwrite),
       });
-    } catch (err) {
+    } catch (err: any) {
+      const code = Number(err?.statusCode) === 400 ? 400 : 500;
       console.error('POST /api/store failed:', err);
-      res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke server.' });
+      res.status(code).json({
+        ok: false,
+        error: code === 400 ? err.message : 'Gagal menyimpan data ke server.',
+      });
     }
   });
 
@@ -389,6 +392,7 @@ async function startServer() {
     }
   });
 
+async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     let viteMiddleware: any = null;
     const viteReadyPromise = (async () => {
@@ -436,4 +440,14 @@ async function startServer() {
   }
 }
 
-startServer();
+if (process.env.VERCEL) {
+  const distPath = path.join(process.cwd(), 'dist');
+  app.use(express.static(distPath));
+  app.get('*', (_req: Request, res: Response) => {
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
+} else {
+  startServer();
+}
+
+export default app;

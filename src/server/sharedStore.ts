@@ -131,11 +131,35 @@ function getStatusRank(status?: string): number {
 }
 
 function isValidSig(val: any): boolean {
-  return (
-    typeof val === 'string' &&
-    val.trim().startsWith('data:image/') &&
-    val.trim().length > 100
-  );
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return trimmed.startsWith('data:image/') && trimmed.length >= 350 && trimmed.length <= 65000;
+}
+
+function getApprovalMergeKeyServer(a: any): string {
+  if (!a) return '';
+  const reqId = String(a.idPermohonan || '').trim();
+  const kep = String(a.keputusan || '').toUpperCase().trim();
+  const roleRaw = String(a.rolePenyetuju || '').toUpperCase().trim();
+  const idFallback = String(a.idPersetujuan || '').trim();
+
+  if (!reqId) return idFallback;
+
+  let roleBucket = roleRaw || 'OTHER';
+  if (kep === 'PENGAJUAN' || roleRaw === 'PEMOHON' || roleRaw === 'PEGAWAI') {
+    roleBucket = 'PEMOHON';
+  } else if (
+    roleRaw === 'ATASAN LANGSUNG' ||
+    roleRaw.includes('ATASAN') ||
+    roleRaw.includes('KABID') ||
+    roleRaw.includes('KEPALA BIDANG')
+  ) {
+    roleBucket = 'ATASAN';
+  } else if (roleRaw === 'MUDIR UNIT' || roleRaw.includes('MUDIR')) {
+    roleBucket = 'MUDIR';
+  }
+
+  return `${reqId}::${roleBucket}::${kep || 'LOG'}`;
 }
 
 function pickSig(primary: any, fallback: any): string {
@@ -371,7 +395,7 @@ async function pullFreshFromGasOnServer(
       const mergedApprovals = mergeByKey(
         existing?.PERSETUJUAN || [],
         Array.isArray(data.PERSETUJUAN) ? data.PERSETUJUAN : [],
-        (a) => String(a?.idPersetujuan || '').trim()
+        getApprovalMergeKeyServer
       );
       const mergedRequests = hydrateRequestsWithApprovalsServer(
         mergeRequestRecords(
@@ -560,6 +584,39 @@ export async function saveStoreToBackend(
     };
   }
 
+  const incomingHydratedRequests = hydrateRequestsWithApprovalsServer(
+    Array.isArray(incoming.PERMOHONAN) ? incoming.PERMOHONAN : [],
+    mergeByKey(
+      existing?.PERSETUJUAN || [],
+      Array.isArray(incoming.PERSETUJUAN) ? incoming.PERSETUJUAN : [],
+      getApprovalMergeKeyServer
+    )
+  );
+
+  // PENEGAKAN AUDIT TTD PEMOHON DI SISI SERVER:
+  // Tolak setiap permohonan BARU atau hasil revisi/draft yang dikirim ke Atasan Langsung tanpa TTD Pemohon yang sah.
+  const existingReqMap = new Map<string, any>();
+  for (const er of existing?.PERMOHONAN || []) {
+    if (er && er.idPermohonan) existingReqMap.set(er.idPermohonan, er);
+  }
+  for (const req of incomingHydratedRequests) {
+    if (!req || req.statusPermohonan !== 'MENUNGGU PERSETUJUAN ATASAN') continue;
+    const prevReq = existingReqMap.get(req.idPermohonan);
+    const isNewlySubmittedToSupervisor =
+      !prevReq ||
+      prevReq.statusPermohonan === 'DRAFT' ||
+      prevReq.statusPermohonan === 'PERLU REVISI ATASAN' ||
+      prevReq.statusPermohonan === 'PERLU REVISI MUDIR';
+
+    if (isNewlySubmittedToSupervisor && !isValidSig(req.ttdPemohonUrl)) {
+      const err: any = new Error(
+        `Permohonan ${req.nomorPermohonan || req.idPermohonan} ditolak server: Tanda tangan digital Pemohon wajib dibubuhkan sebelum dikirim ke Atasan Langsung.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
   let nextStore: Record<string, any>;
   if (!existing || replaceAll) {
     nextStore = stripLegacyDummyAccounts({
@@ -577,7 +634,7 @@ export async function saveStoreToBackend(
     const mergedApprovals = mergeByKey(
       existing.PERSETUJUAN || [],
       incoming.PERSETUJUAN || [],
-      (a) => String(a?.idPersetujuan || '').trim()
+      getApprovalMergeKeyServer
     );
 
     const mergedRequests = hydrateRequestsWithApprovalsServer(
