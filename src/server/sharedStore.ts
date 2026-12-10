@@ -23,6 +23,39 @@ let memoryStore: Record<string, any> | null = null;
 let lastGasPullTimestamp = 0;
 let inFlightGasPull: Promise<Record<string, any> | null> | null = null;
 
+function getTombstoneSet(store?: Record<string, any> | null, extraIds?: string[]): Set<string> {
+  const set = new Set<string>();
+  const existingIds = Array.isArray(store?.deletedRequestIds) ? store!.deletedRequestIds : [];
+  for (const id of [...existingIds, ...(extraIds || [])]) {
+    const clean = String(id || '').trim();
+    if (clean) set.add(clean);
+  }
+  return set;
+}
+
+function purgeDeletedRequestsFromStore(
+  store: Record<string, any>,
+  tombstones: Set<string>
+): Record<string, any> {
+  if (tombstones.size === 0) return store;
+  return {
+    ...store,
+    deletedRequestIds: Array.from(tombstones).slice(-500),
+    PERMOHONAN: Array.isArray(store.PERMOHONAN)
+      ? store.PERMOHONAN.filter((r: any) => !tombstones.has(String(r?.idPermohonan || '').trim()))
+      : store.PERMOHONAN,
+    PERSETUJUAN: Array.isArray(store.PERSETUJUAN)
+      ? store.PERSETUJUAN.filter((a: any) => !tombstones.has(String(a?.idPermohonan || '').trim()))
+      : store.PERSETUJUAN,
+    ARSIP_DOKUMEN: Array.isArray(store.ARSIP_DOKUMEN)
+      ? store.ARSIP_DOKUMEN.filter((d: any) => !tombstones.has(String(d?.idPermohonan || '').trim()))
+      : store.ARSIP_DOKUMEN,
+    NOTIFIKASI: Array.isArray(store.NOTIFIKASI)
+      ? store.NOTIFIKASI.filter((n: any) => !tombstones.has(String(n?.idPermohonan || '').trim()))
+      : store.NOTIFIKASI,
+  };
+}
+
 export function isSafeGasUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string') return false;
   try {
@@ -415,40 +448,44 @@ async function pullFreshFromGasOnServer(
         (n) => String(n?.idNotifikasi || '').trim()
       );
 
-      const nextStore: Record<string, any> = stripLegacyDummyAccounts({
-        ...(existing || {}),
-        status: {
-          ...(existing?.status || {}),
-          isInitialized: true,
-          gasWebAppUrl: gasUrl,
-          connectionMode: 'GAS_CLOUD',
-          spreadsheetId: data.spreadsheetId || existing?.status?.spreadsheetId || '',
-          spreadsheetName:
-            data.spreadsheetName ||
-            existing?.status?.spreadsheetName ||
-            'DATABASE SISTEM IZIN DAN CUTI PEGAWAI AL-ANDALUS',
-        },
-        MASTER_PEGAWAI: Array.isArray(data.MASTER_PEGAWAI)
-          ? data.MASTER_PEGAWAI
-          : existing?.MASTER_PEGAWAI || [],
-        USERS: Array.isArray(data.USERS) ? data.USERS : existing?.USERS || [],
-        PERMOHONAN: mergedRequests,
-        PERSETUJUAN: mergedApprovals,
-        ARSIP_DOKUMEN: mergedArchives,
-        NOTIFIKASI: mergedNotifications,
-        KETENTUAN_IZIN_CUTI:
-          Array.isArray(data.KETENTUAN_IZIN_CUTI) && data.KETENTUAN_IZIN_CUTI.length > 0
-            ? data.KETENTUAN_IZIN_CUTI
-            : existing?.KETENTUAN_IZIN_CUTI,
-        LOG_AKTIVITAS:
-          Array.isArray(data.LOG_AKTIVITAS) && data.LOG_AKTIVITAS.length > 0
-            ? data.LOG_AKTIVITAS
-            : existing?.LOG_AKTIVITAS || [],
-        PENGATURAN:
-          Array.isArray(data.PENGATURAN) && data.PENGATURAN.length > 0
-            ? data.PENGATURAN
-            : existing?.PENGATURAN,
-      });
+      const tombstones = getTombstoneSet(existing);
+      const nextStore: Record<string, any> = purgeDeletedRequestsFromStore(
+        stripLegacyDummyAccounts({
+          ...(existing || {}),
+          status: {
+            ...(existing?.status || {}),
+            isInitialized: true,
+            gasWebAppUrl: gasUrl,
+            connectionMode: 'GAS_CLOUD',
+            spreadsheetId: data.spreadsheetId || existing?.status?.spreadsheetId || '',
+            spreadsheetName:
+              data.spreadsheetName ||
+              existing?.status?.spreadsheetName ||
+              'DATABASE SISTEM IZIN DAN CUTI PEGAWAI AL-ANDALUS',
+          },
+          MASTER_PEGAWAI: Array.isArray(data.MASTER_PEGAWAI)
+            ? data.MASTER_PEGAWAI
+            : existing?.MASTER_PEGAWAI || [],
+          USERS: Array.isArray(data.USERS) ? data.USERS : existing?.USERS || [],
+          PERMOHONAN: mergedRequests,
+          PERSETUJUAN: mergedApprovals,
+          ARSIP_DOKUMEN: mergedArchives,
+          NOTIFIKASI: mergedNotifications,
+          KETENTUAN_IZIN_CUTI:
+            Array.isArray(data.KETENTUAN_IZIN_CUTI) && data.KETENTUAN_IZIN_CUTI.length > 0
+              ? data.KETENTUAN_IZIN_CUTI
+              : existing?.KETENTUAN_IZIN_CUTI,
+          LOG_AKTIVITAS:
+            Array.isArray(data.LOG_AKTIVITAS) && data.LOG_AKTIVITAS.length > 0
+              ? data.LOG_AKTIVITAS
+              : existing?.LOG_AKTIVITAS || [],
+          PENGATURAN:
+            Array.isArray(data.PENGATURAN) && data.PENGATURAN.length > 0
+              ? data.PENGATURAN
+              : existing?.PENGATURAN,
+        }),
+        tombstones
+      );
 
       lastGasPullTimestamp = Date.now();
       saveLocalTmpStore(nextStore);
@@ -555,7 +592,7 @@ export async function loadStoreFromBackend(options?: { forceRefresh?: boolean })
 
 export async function saveStoreToBackend(
   incomingRaw: Record<string, any>,
-  options?: { replaceAll?: boolean; replaceEmployees?: boolean }
+  options?: { replaceAll?: boolean; replaceEmployees?: boolean; deletedRequestIds?: string[] }
 ): Promise<{
   store: Record<string, any>;
   source: 'gas_server_bridge' | 'local_tmp';
@@ -567,6 +604,10 @@ export async function saveStoreToBackend(
   const envGas = getEnvGasWebAppUrl();
 
   const existing = loadLocalTmpStore();
+  const tombstones = getTombstoneSet(existing, [
+    ...(Array.isArray(incomingRaw?.deletedRequestIds) ? incomingRaw.deletedRequestIds : []),
+    ...(Array.isArray(options?.deletedRequestIds) ? options!.deletedRequestIds : []),
+  ]);
 
   // PERLINDUNGAN KRITIS:
   // Jangan pernah biarkan browser baru (yang kosong / hanya akun cadangan Admin) menimpa data pegawai/surat asli!
@@ -688,6 +729,7 @@ export async function saveStoreToBackend(
     });
   }
 
+  nextStore = purgeDeletedRequestsFromStore(nextStore, tombstones);
   saveLocalTmpStore(nextStore);
   return {
     store: nextStore,

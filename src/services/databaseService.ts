@@ -49,6 +49,7 @@ export interface FullDatabaseStore {
   ARSIP_DOKUMEN: DocumentArchive[];
   LOG_AKTIVITAS: ActivityLog[];
   PENGATURAN: SystemSetting[];
+  deletedRequestIds?: string[];
 }
 
 const nowStr = (): string => {
@@ -876,6 +877,38 @@ export const checkServerGasStatus = async (): Promise<ServerGasStatus> => {
   }
 };
 
+export const removeLeaveRequestFromStore = (
+  store: FullDatabaseStore,
+  targetReq: LeaveRequest,
+  actor: UserAccount
+): FullDatabaseStore => {
+  const targetId = String(targetReq.idPermohonan || '').trim();
+  const prevDeleted = Array.isArray(store.deletedRequestIds) ? store.deletedRequestIds : [];
+  const nextDeleted = Array.from(new Set([...prevDeleted, targetId].filter(Boolean))).slice(-500);
+  const ts = nowStr();
+
+  const nextLog: ActivityLog = {
+    idLog: `LOG-${String((store.LOG_AKTIVITAS || []).length + 1).padStart(4, '0')}-${Date.now().toString().slice(-3)}`,
+    userId: actor.userId,
+    namaPengguna: actor.namaPengguna,
+    aktivitas: 'HAPUS_PERMOHONAN',
+    modul: 'PERMOHONAN',
+    idReferensi: targetReq.nomorPermohonan || targetId,
+    keterangan: `Admin SDM menghapus permohonan ${targetReq.nomorPermohonan} milik ${targetReq.namaPegawai} (${targetReq.jenisPermohonan} - ${targetReq.kategoriKeperluan}) dari aplikasi, Firestore, dan Google Spreadsheet.`,
+    waktuAktivitas: ts,
+  };
+
+  return {
+    ...store,
+    deletedRequestIds: nextDeleted,
+    PERMOHONAN: (store.PERMOHONAN || []).filter((r) => r.idPermohonan !== targetId),
+    PERSETUJUAN: (store.PERSETUJUAN || []).filter((a) => a.idPermohonan !== targetId),
+    ARSIP_DOKUMEN: (store.ARSIP_DOKUMEN || []).filter((d) => d.idPermohonan !== targetId),
+    NOTIFIKASI: (store.NOTIFIKASI || []).filter((n) => n.idPermohonan !== targetId),
+    LOG_AKTIVITAS: [nextLog, ...(store.LOG_AKTIVITAS || [])],
+  };
+};
+
 export const saveDatabase = (
   store: FullDatabaseStore,
   options?: {
@@ -883,6 +916,7 @@ export const saveDatabase = (
     skipServerPush?: boolean;
     replaceAll?: boolean;
     replaceEmployees?: boolean;
+    deletedRequestIds?: string[];
   }
 ): void => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
@@ -898,6 +932,7 @@ export const saveDatabase = (
         store,
         replaceAll: Boolean(options?.replaceAll),
         replaceEmployees: Boolean(options?.replaceEmployees),
+        deletedRequestIds: options?.deletedRequestIds || store.deletedRequestIds,
       }),
     }).catch(() => {});
   }
@@ -924,6 +959,7 @@ export const saveDatabaseAsync = async (
     skipServerPush?: boolean;
     replaceAll?: boolean;
     replaceEmployees?: boolean;
+    deletedRequestIds?: string[];
   }
 ): Promise<{ ok: boolean; serverOk: boolean; gasOk: boolean; error?: string }> => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
@@ -948,6 +984,7 @@ export const saveDatabaseAsync = async (
                 store,
                 replaceAll: Boolean(options?.replaceAll),
                 replaceEmployees: Boolean(options?.replaceEmployees),
+                deletedRequestIds: options?.deletedRequestIds || store.deletedRequestIds,
               }),
             });
             const json = await res.json().catch(() => null);
@@ -972,7 +1009,7 @@ export const saveDatabaseAsync = async (
     store.status.gasWebAppUrl.startsWith('https://script.google.com/')
       ? Promise.race([
           syncPushToGasSpreadsheet(store).then((r) => r.ok),
-          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 9000)),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12000)),
         ])
       : Promise.resolve(true);
 
@@ -1023,10 +1060,15 @@ export const syncFromServerStore = async (
         Array.isArray(remote.MASTER_PEGAWAI) &&
         remote.MASTER_PEGAWAI.length > 0);
 
+    const deletedSet = new Set<string>([
+      ...(Array.isArray(local.deletedRequestIds) ? local.deletedRequestIds : []),
+      ...(Array.isArray(remote.deletedRequestIds) ? remote.deletedRequestIds : []),
+    ]);
+
     const seenPersetujuan = new Map<string, ApprovalRecord>();
     for (const a of [...(remote.PERSETUJUAN || []), ...(local.PERSETUJUAN || [])]) {
       const mergeKey = getApprovalMergeKey(a);
-      if (!a || !mergeKey) continue;
+      if (!a || !mergeKey || deletedSet.has(String(a.idPermohonan || '').trim())) continue;
       const existing = seenPersetujuan.get(mergeKey);
       if (!existing) {
         seenPersetujuan.set(mergeKey, a);
@@ -1044,21 +1086,28 @@ export const syncFromServerStore = async (
     const mergedPersetujuan = Array.from(seenPersetujuan.values());
 
     const mergedPermohonan = hydrateRequestsWithApprovals(
-      mergeLeaveRequests(local.PERMOHONAN || [], remote.PERMOHONAN || []),
+      mergeLeaveRequests(local.PERMOHONAN || [], remote.PERMOHONAN || []).filter(
+        (r) => !deletedSet.has(String(r.idPermohonan || '').trim())
+      ),
       mergedPersetujuan
     );
 
     const seenArsip = new Map<string, DocumentArchive>();
     for (const d of [...(remote.ARSIP_DOKUMEN || []), ...(local.ARSIP_DOKUMEN || [])]) {
       const k = d?.idPermohonan || d?.idDokumen;
-      if (k && !seenArsip.has(k)) {
+      if (k && !deletedSet.has(String(d?.idPermohonan || '').trim()) && !seenArsip.has(k)) {
         seenArsip.set(k, d);
       }
     }
 
     const seenNotif = new Map<string, AppNotification>();
     for (const n of [...(remote.NOTIFIKASI || []), ...(local.NOTIFIKASI || [])]) {
-      if (n && n.idNotifikasi && !seenNotif.has(n.idNotifikasi)) {
+      if (
+        n &&
+        n.idNotifikasi &&
+        !deletedSet.has(String(n.idPermohonan || '').trim()) &&
+        !seenNotif.has(n.idNotifikasi)
+      ) {
         seenNotif.set(n.idNotifikasi, n);
       }
     }
@@ -1083,13 +1132,17 @@ export const syncFromServerStore = async (
 
     const nextStore: FullDatabaseStore = {
       ...local,
+      deletedRequestIds: Array.from(deletedSet).slice(-500),
       status: {
         ...local.status,
         ...(remote.status || {}),
         gasWebAppUrl: resolvedGasUrl,
-        connectionMode: resolvedGasUrl.startsWith('https://script.google.com/')
-          ? 'GAS_CLOUD'
-          : local.status.connectionMode,
+        connectionMode:
+          local.status.connectionMode === 'FIRESTORE_HYBRID'
+            ? 'FIRESTORE_HYBRID'
+            : resolvedGasUrl.startsWith('https://script.google.com/')
+              ? 'GAS_CLOUD'
+              : local.status.connectionMode,
       },
       MASTER_PEGAWAI: nextEmployees,
       USERS: nextUsers,

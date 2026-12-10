@@ -463,27 +463,40 @@ export async function loadFirestoreSnapshotForUser(
         }
       });
     });
-    const fsRequests = Array.from(fsReqMap.values());
+    const tombstoneSet = new Set(
+      (currentStore.deletedRequestIds || [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+    const fsRequests = Array.from(fsReqMap.values()).filter(
+      (r) => !tombstoneSet.has(String(r.idPermohonan || '').trim())
+    );
     const mergedRequests = hydrateRequestsWithApprovals(
-      mergeLeaveRequests(currentStore.PERMOHONAN, fsRequests),
+      mergeLeaveRequests(currentStore.PERMOHONAN, fsRequests).filter(
+        (r) => !tombstoneSet.has(String(r.idPermohonan || '').trim())
+      ),
       currentStore.PERSETUJUAN
     );
 
     // Merge notifications from Firestore
     const notifMap = new Map<string, AppNotification>();
     currentStore.NOTIFIKASI.forEach((n) => {
-      if (n.idNotifikasi) notifMap.set(n.idNotifikasi, n);
+      if (n.idNotifikasi && !tombstoneSet.has(String(n.idPermohonan || '').trim())) {
+        notifMap.set(n.idNotifikasi, n);
+      }
     });
     notifSnap?.forEach((d) => {
       const n = d.data();
       const id = String(n.idNotifikasi || d.id);
+      const relatedId = String(n.idPermohonanTerkait || '').trim();
+      if (relatedId && tombstoneSet.has(relatedId)) return;
       notifMap.set(id, {
         idNotifikasi: id,
         userId: String(n.userId || ''),
         emailPenerima: String(n.recipientEmail || ''),
         judul: String(n.judul || ''),
         pesan: String(n.pesan || ''),
-        idPermohonan: String(n.idPermohonanTerkait || ''),
+        idPermohonan: relatedId,
         statusDibaca: n.statusDibaca === 'SUDAH DIBACA' ? 'SUDAH DIBACA' : 'BELUM DIBACA',
         waktuDibuat: String(n.waktuKirim || ''),
       });
@@ -532,7 +545,7 @@ function reqSnapsPromise(queries: ReturnType<typeof query>[]) {
 export function subscribeToLiveLeaveRequests(
   user: User,
   isAdmin: boolean,
-  onRequests: (requests: LeaveRequest[]) => void
+  onRequests: (requests: LeaveRequest[], removedIds?: string[]) => void
 ): Unsubscribe {
   const authEmail = normalizeEmail(user.email);
   const queries = isAdmin
@@ -545,14 +558,14 @@ export function subscribeToLiveLeaveRequests(
       ];
 
   const buckets = new Map<number, LeaveRequest[]>();
-  const emitMerged = () => {
+  const emitMerged = (removedIds?: string[]) => {
     const merged = new Map<string, LeaveRequest>();
     buckets.forEach((list) => {
       list.forEach((r) => {
         if (r.idPermohonan) merged.set(r.idPermohonan, r);
       });
     });
-    onRequests(Array.from(merged.values()));
+    onRequests(Array.from(merged.values()), removedIds);
   };
 
   const unsubs = queries.map((q, idx) =>
@@ -561,11 +574,16 @@ export function subscribeToLiveLeaveRequests(
       (snap) => {
         const items: LeaveRequest[] = [];
         snap.forEach((d) => {
-          const mapped = mapFirestoreDocToLeaveRequest(d.data());
+          const mapped = mapFirestoreDocToLeaveRequest(d.data() as Record<string, any>);
           if (mapped.idPermohonan) items.push(mapped);
         });
+        const removedIds = snap
+          .docChanges()
+          .filter((c) => c.type === 'removed')
+          .map((c) => String(c.doc.data()?.idPermohonan || c.doc.id || '').trim())
+          .filter(Boolean);
         buckets.set(idx, items);
-        emitMerged();
+        emitMerged(removedIds.length > 0 ? removedIds : undefined);
       },
       (error) => {
         console.error('Firestore live leave_requests listener error:', error.message);
@@ -771,6 +789,32 @@ export async function saveAdminArchiveToFirestore(
   } catch (err: any) {
     console.error('Firestore archive failed:', err?.message || err);
     return { ok: false, error: err?.message };
+  }
+}
+
+export async function deleteLeaveRequestFromFirestore(
+  idPermohonan: string
+): Promise<{ ok: boolean; error?: string }> {
+  const docId = sanitizeDocId(idPermohonan, 'REQ');
+  try {
+    const [approvalsSnap, notifSnap] = await Promise.all([
+      getDocs(query(collection(db, 'leave_requests', docId, 'approvals'), limit(50))).catch(
+        () => null
+      ),
+      getDocs(
+        query(collection(db, 'notifications'), where('idPermohonanTerkait', '==', docId), limit(50))
+      ).catch(() => null),
+    ]);
+
+    const batch = writeBatch(db);
+    approvalsSnap?.forEach((d) => batch.delete(d.ref));
+    notifSnap?.forEach((d) => batch.delete(d.ref));
+    batch.delete(doc(db, 'leave_requests', docId));
+    await batch.commit();
+    return { ok: true };
+  } catch (err: any) {
+    console.error('Firestore deleteLeaveRequest failed:', err?.message || err);
+    return { ok: false, error: err?.message || 'Gagal menghapus dokumen di Firestore.' };
   }
 }
 

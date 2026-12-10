@@ -52,6 +52,7 @@ interface ArchiveReportsPoliciesViewProps {
   currentUser: UserAccount;
   onStoreUpdate: (next: FullDatabaseStore) => void;
   onPreviewOfficialPdf: (req: LeaveRequest) => void;
+  onDeleteRequest?: (req: LeaveRequest) => void;
 }
 
 export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProps> = ({
@@ -60,6 +61,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
   currentUser,
   onStoreUpdate,
   onPreviewOfficialPdf,
+  onDeleteRequest,
 }) => {
   const [searchNameOrNo, setSearchNameOrNo] = useState('');
   const [filterStartDate, setFilterStartDate] = useState('');
@@ -836,6 +838,17 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                       <Copy className="w-3.5 h-3.5" />
                     )}
                   </button>
+                  {isAdminSdm && onDeleteRequest && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteRequest(req)}
+                      className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg"
+                      title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -1025,6 +1038,17 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                             <Copy className="w-3.5 h-3.5" />
                           )}
                         </button>
+                        {isAdminSdm && onDeleteRequest && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRequest(req)}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg"
+                            title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

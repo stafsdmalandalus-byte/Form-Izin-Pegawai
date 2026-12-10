@@ -53,6 +53,7 @@ import {
   AlertTriangle,
   X,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import { ShareMessageModal } from './ShareMessageModal';
 
@@ -64,6 +65,7 @@ interface ApprovalWorkflowViewProps {
   onStoreUpdate: (next: FullDatabaseStore) => void;
   onPreviewOfficialPdf: (req: LeaveRequest) => void;
   onEditRevisionRequest?: (req: LeaveRequest) => void;
+  onDeleteRequest?: (req: LeaveRequest) => void;
   initialFocusRequestId?: string | null;
   onClearFocusRequest?: () => void;
 }
@@ -76,6 +78,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
   onStoreUpdate,
   onPreviewOfficialPdf,
   onEditRevisionRequest,
+  onDeleteRequest,
   initialFocusRequestId,
   onClearFocusRequest,
 }) => {
@@ -120,7 +123,17 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
     stickyFocusReqId || initialFocusRequestId
   );
 
+  useEffect(() => {
+    if (
+      selectedRequest &&
+      !store.PERMOHONAN.some((r) => r.idPermohonan === selectedRequest.idPermohonan)
+    ) {
+      setSelectedRequest(null);
+    }
+  }, [store.PERMOHONAN, selectedRequest]);
+
   const normalizedActorRole = normalizeUserRole(currentUser.role);
+  const isAdminSdm = normalizedActorRole === 'ADMIN SDM' || normalizedActorRole === 'SUPER ADMIN';
   const isActorActive = normalizeAccountStatus(currentUser.statusAkun) === 'Aktif';
 
   const canActAsSupervisor = (req: LeaveRequest): boolean => {
@@ -1201,6 +1214,18 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       Revisi
+                    </button>
+                  )}
+
+                  {isAdminSdm && onDeleteRequest && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteRequest(req)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap"
+                      title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus
                     </button>
                   )}
                 </div>

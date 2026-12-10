@@ -93,6 +93,9 @@ app.post('/api/store', async (req: Request, res: Response) => {
     const incoming = req.body?.store;
     const replaceAll = Boolean(req.body?.replaceAll);
     const replaceEmployees = Boolean(req.body?.replaceEmployees);
+    const deletedRequestIds = Array.isArray(req.body?.deletedRequestIds)
+      ? req.body.deletedRequestIds.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+      : undefined;
 
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
       res.status(400).json({ ok: false, error: 'Invalid store payload' });
@@ -102,6 +105,7 @@ app.post('/api/store', async (req: Request, res: Response) => {
     const result = await saveStoreToBackend(incoming, {
       replaceAll,
       replaceEmployees,
+      deletedRequestIds,
     });
 
     res.json({

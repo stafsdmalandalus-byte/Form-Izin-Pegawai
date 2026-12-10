@@ -15,7 +15,9 @@ import {
   normalizeAccountStatus,
   normalizeUserRole,
   recordActivity,
+  removeLeaveRequestFromStore,
   saveDatabase,
+  saveDatabaseAsync,
   syncFromServerStore,
   syncPullFromGasSpreadsheet,
 } from './services/databaseService';
@@ -27,6 +29,7 @@ import {
 } from './firebase';
 import {
   checkIsFirebaseAdmin,
+  deleteLeaveRequestFromFirestore,
   type FirestoreSyncStats,
   loadFirestoreSnapshotForUser,
   migrateStoreToFirestore,
@@ -66,6 +69,8 @@ import {
   Loader2,
   KeyRound,
   RefreshCw,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 
 type ActiveMenu =
@@ -199,6 +204,12 @@ export function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [previewPdfRequest, setPreviewPdfRequest] = useState<LeaveRequest | null>(null);
   const [editingRequest, setEditingRequest] = useState<LeaveRequest | null>(null);
+  const [deleteTargetRequest, setDeleteTargetRequest] = useState<LeaveRequest | null>(null);
+  const [isDeletingRequest, setIsDeletingRequest] = useState(false);
+  const [deleteFeedback, setDeleteFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // State Modal Ubah Password Mandiri oleh Pegawai
   const [showChangePassModal, setShowChangePassModal] = useState(false);
@@ -343,23 +354,54 @@ export function App() {
       await syncFirestoreSnapshot(firebaseUser, adminFlag);
       if (cancelled) return;
 
-      unsubLive = subscribeToLiveLeaveRequests(firebaseUser, adminFlag, (liveRequests) => {
-        if (cancelled) return;
-        setStore((prev) => {
-          const mergedReqs = hydrateRequestsWithApprovals(
-            mergeLeaveRequests(prev.PERMOHONAN, liveRequests),
-            prev.PERSETUJUAN
-          );
-          return {
-            ...prev,
-            status: {
-              ...prev.status,
-              connectionMode: 'FIRESTORE_HYBRID',
-            },
-            PERMOHONAN: mergedReqs,
-          };
-        });
-      });
+      unsubLive = subscribeToLiveLeaveRequests(
+        firebaseUser,
+        adminFlag,
+        (liveRequests, removedIds) => {
+          if (cancelled) return;
+          setStore((prev) => {
+            const removedSet = new Set<string>([
+              ...(prev.deletedRequestIds || []),
+              ...(removedIds || []),
+            ]);
+            const basePermohonan = prev.PERMOHONAN.filter(
+              (r) => !removedSet.has(r.idPermohonan)
+            );
+            const filteredLive = liveRequests.filter(
+              (r) => !removedSet.has(r.idPermohonan)
+            );
+            const mergedReqs = hydrateRequestsWithApprovals(
+              mergeLeaveRequests(basePermohonan, filteredLive),
+              prev.PERSETUJUAN
+            );
+            const nextPersetujuan =
+              removedSet.size > 0
+                ? prev.PERSETUJUAN.filter((p) => !removedSet.has(p.idPermohonan))
+                : prev.PERSETUJUAN;
+            const nextArsip =
+              removedSet.size > 0
+                ? prev.ARSIP_DOKUMEN.filter((a) => !removedSet.has(a.idPermohonan))
+                : prev.ARSIP_DOKUMEN;
+            const nextNotif =
+              removedSet.size > 0
+                ? prev.NOTIFIKASI.filter((n) => !removedSet.has(n.idPermohonan))
+                : prev.NOTIFIKASI;
+
+            return {
+              ...prev,
+              deletedRequestIds: Array.from(removedSet).slice(-500),
+              status: {
+                ...prev.status,
+                connectionMode: 'FIRESTORE_HYBRID',
+              },
+              PERMOHONAN: mergedReqs,
+              PERSETUJUAN: nextPersetujuan,
+              ARSIP_DOKUMEN: nextArsip,
+              NOTIFIKASI: nextNotif,
+            };
+          });
+        }
+      );
     })();
 
     return () => {
@@ -969,6 +1011,90 @@ export function App() {
     setStore(updatedStore);
   };
 
+  // Khusus Admin SDM: Hapus permanen pengajuan dari aplikasi, Firebase Firestore, server & Google Spreadsheet
+  const handleConfirmDeleteRequest = async () => {
+    if (!currentUser || !deleteTargetRequest || isDeletingRequest) return;
+    const actorRole = normalizeUserRole(currentUser.role);
+    if (actorRole !== 'ADMIN SDM' && actorRole !== 'SUPER ADMIN') {
+      setDeleteFeedback({
+        type: 'error',
+        text: 'Hanya Admin SDM yang memiliki wewenang menghapus pengajuan.',
+      });
+      setDeleteTargetRequest(null);
+      return;
+    }
+
+    const target = deleteTargetRequest;
+    setIsDeletingRequest(true);
+    setDeleteFeedback(null);
+
+    try {
+      const updatedStore = removeLeaveRequestFromStore(store, target, currentUser);
+
+      // Update tampilan aplikasi segera dan bersihkan modal/editor jika sedang membuka surat yang dihapus
+      setStore(updatedStore);
+      if (previewPdfRequest?.idPermohonan === target.idPermohonan) {
+        setPreviewPdfRequest(null);
+      }
+      if (editingRequest?.idPermohonan === target.idPermohonan) {
+        setEditingRequest(null);
+      }
+
+      const firestorePromise =
+        firebaseUser && isFirebaseAdmin
+          ? deleteLeaveRequestFromFirestore(target.idPermohonan)
+          : Promise.resolve({ ok: true, skipped: true } as { ok: boolean; error?: string; skipped?: boolean });
+
+      const [fsRes, persistRes] = await Promise.all([
+        firestorePromise,
+        saveDatabaseAsync(updatedStore, {
+          replaceAll: true,
+          deletedRequestIds: [target.idPermohonan],
+        }),
+      ]);
+
+      setDeleteTargetRequest(null);
+
+      const syncedTargets: string[] = ['Aplikasi'];
+      if (firebaseUser && isFirebaseAdmin && fsRes.ok) {
+        syncedTargets.push('Database Firestore');
+      }
+      if (persistRes.gasOk) {
+        syncedTargets.push('Google Spreadsheet');
+      } else if (persistRes.serverOk) {
+        syncedTargets.push('Server Database');
+      }
+
+      if (!fsRes.ok && firebaseUser && isFirebaseAdmin) {
+        setDeleteFeedback({
+          type: 'error',
+          text: `Pengajuan ${target.nomorPermohonan} (${target.namaPegawai}) dihapus dari aplikasi & Spreadsheet, namun sinkronisasi Firestore terkendala: ${fsRes.error || 'izin ditolak'}.`,
+        });
+      } else if (
+        updatedStore.status?.gasWebAppUrl &&
+        updatedStore.status.gasWebAppUrl.startsWith('https://script.google.com/') &&
+        !persistRes.gasOk
+      ) {
+        setDeleteFeedback({
+          type: 'success',
+          text: `Pengajuan ${target.nomorPermohonan} (${target.namaPegawai}) berhasil dihapus di ${syncedTargets.join(' & ')}. Sinkronisasi Spreadsheet akan menyusul otomatis.`,
+        });
+      } else {
+        setDeleteFeedback({
+          type: 'success',
+          text: `Pengajuan ${target.nomorPermohonan} (${target.namaPegawai}) berhasil dihapus permanen dari ${syncedTargets.join(', ')}.`,
+        });
+      }
+    } catch (err: any) {
+      setDeleteFeedback({
+        type: 'error',
+        text: `Gagal menghapus pengajuan ${target.nomorPermohonan}: ${err?.message || 'terjadi kesalahan jaringan.'}`,
+      });
+    } finally {
+      setIsDeletingRequest(false);
+    }
+  };
+
   const deepLinkedRequestObj = useMemo(() => {
     if (!deepLinkReqId) return null;
     const fromStore =
@@ -1318,6 +1444,14 @@ export function App() {
   }
 
   const normalizedCurrentRole = normalizeUserRole(currentUser.role);
+  const isCurrentAdminSdm =
+    normalizedCurrentRole === 'ADMIN SDM' || normalizedCurrentRole === 'SUPER ADMIN';
+  const handleRequestDeleteLeave = isCurrentAdminSdm
+    ? (req: LeaveRequest) => {
+        setDeleteFeedback(null);
+        setDeleteTargetRequest(req);
+      }
+    : undefined;
 
   const handleLogout = () => {
     saveUserSession(null, false);
@@ -1599,6 +1733,26 @@ export function App() {
 
         {/* Viewport Konten */}
         <main className="flex-1 p-3 sm:p-6 max-w-6xl w-full mx-auto min-w-0">
+          {deleteFeedback && (
+            <div
+              className={`mb-4 px-4 py-3 rounded-xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${
+                deleteFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-red-50 border-red-200 text-red-900'
+              }`}
+            >
+              <span>{deleteFeedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setDeleteFeedback(null)}
+                className="text-slate-500 hover:text-slate-800 shrink-0"
+                aria-label="Tutup pesan"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {activeMenu === 'dashboard' && (
             <DashboardView
               store={store}
@@ -1613,6 +1767,7 @@ export function App() {
                 setEditingRequest(req);
                 setActiveMenu('permohonan_baru');
               }}
+              onDeleteRequest={handleRequestDeleteLeave}
               onRefreshData={() => refreshLatestData(true)}
               isSyncing={isSyncingData}
             />
@@ -1646,6 +1801,7 @@ export function App() {
                 setEditingRequest(req);
                 setActiveMenu('permohonan_baru');
               }}
+              onDeleteRequest={handleRequestDeleteLeave}
               initialFocusRequestId={deepLinkReqId}
               onClearFocusRequest={() => setDeepLinkReqId(null)}
             />
@@ -1676,6 +1832,7 @@ export function App() {
               currentUser={currentUser}
               onStoreUpdate={setStore}
               onPreviewOfficialPdf={(req) => setPreviewPdfRequest(req)}
+              onDeleteRequest={handleRequestDeleteLeave}
             />
           )}
 
@@ -1686,6 +1843,7 @@ export function App() {
               currentUser={currentUser}
               onStoreUpdate={setStore}
               onPreviewOfficialPdf={(req) => setPreviewPdfRequest(req)}
+              onDeleteRequest={handleRequestDeleteLeave}
             />
           )}
 
@@ -1929,6 +2087,104 @@ export function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI HAPUS PENGAJUAN (KHUSUS ADMIN SDM) */}
+      {deleteTargetRequest && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 bg-red-50/70">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Hapus Pengajuan Permanen</h3>
+                  <p className="text-[11px] text-red-700 font-medium">
+                    Aksi ini otomatis menghapus data di Aplikasi, Database &amp; Spreadsheet
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isDeletingRequest}
+                onClick={() => setDeleteTargetRequest(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg disabled:opacity-50"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <p className="text-slate-600 leading-relaxed">
+                Anda yakin ingin menghapus pengajuan izin/cuti berikut? Data persetujuan, arsip, dan notifikasi terkait juga akan dihapus secara permanen.
+              </p>
+
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Nomor Surat</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {deleteTargetRequest.nomorPermohonan}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Nama Pegawai</span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {deleteTargetRequest.namaPegawai}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Keperluan</span>
+                  <span className="text-slate-800 text-right">
+                    {deleteTargetRequest.jenisPermohonan} — {deleteTargetRequest.kategoriKeperluan}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Tanggal</span>
+                  <span className="font-mono text-slate-800">
+                    {deleteTargetRequest.tanggalMulai} s/d {deleteTargetRequest.tanggalSelesai}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Status</span>
+                  <span className="font-semibold text-slate-800">
+                    {deleteTargetRequest.statusPermohonan}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={isDeletingRequest}
+                  onClick={() => setDeleteTargetRequest(null)}
+                  className="px-3.5 py-2 font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingRequest}
+                  onClick={() => void handleConfirmDeleteRequest()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-60 transition-colors"
+                >
+                  {isDeletingRequest ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Menghapus...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus Permanen
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

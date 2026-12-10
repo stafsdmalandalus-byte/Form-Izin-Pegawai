@@ -22,6 +22,7 @@ import {
   Clock,
   RefreshCw,
   Search,
+  Trash2,
 } from 'lucide-react';
 import {
   generateOfficialLeavePDF,
@@ -38,6 +39,7 @@ interface DashboardViewProps {
   onNavigateMasterPegawai: () => void;
   onPreviewOfficialPdf: (req: LeaveRequest) => void;
   onEditRevisionRequest: (req: LeaveRequest) => void;
+  onDeleteRequest?: (req: LeaveRequest) => void;
   onRefreshData?: () => void;
   isSyncing?: boolean;
 }
@@ -49,6 +51,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateMasterPegawai,
   onPreviewOfficialPdf,
   onEditRevisionRequest,
+  onDeleteRequest,
   onRefreshData,
   isSyncing = false,
 }) => {
@@ -775,6 +778,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             Revisi
                           </button>
                         )}
+
+                      {isAdminSdm && onDeleteRequest && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRequest(req)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap"
+                          title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Hapus
+                        </button>
+                      )}
                     </div>
                   </div>
 
