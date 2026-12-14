@@ -400,6 +400,28 @@ export const OfficialFormModal: React.FC<OfficialFormModalProps> = ({
           </div>
         </div>
 
+        {hasPemohonSig && hasAtasanSig && hasMudirSig && (
+          <div className="px-5 py-2.5 bg-emerald-50 border-b border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-950">
+            <div className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>
+                Semua tanda tangan sudah lengkap.{' '}
+                <strong className="font-semibold">
+                  Silakan download surat izin &amp; upload di ESSA.
+                </strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download Surat Izin (PDF)
+            </button>
+          </div>
+        )}
+
         {/* Document Paper Viewport */}
         <div className="flex-1 overflow-auto bg-slate-100 p-3 sm:p-6">
           <div className="min-w-[640px] max-w-[210mm] mx-auto">

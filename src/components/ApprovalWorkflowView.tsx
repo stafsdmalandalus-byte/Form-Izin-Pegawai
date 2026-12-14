@@ -582,7 +582,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           applicantUser.email,
           `Keputusan Mudir Unit: ${decisionType}`,
           decisionType === 'SETUJUI'
-            ? `Permohonan ${selectedRequest.nomorPermohonan} telah DISETUJUI oleh Mudir Unit. PDF resmi siap diunduh.`
+            ? `Permohonan ${selectedRequest.nomorPermohonan} telah DISETUJUI lengkap (3 tanda tangan). Silakan download surat izin & upload di ESSA.`
             : `Permohonan ${selectedRequest.nomorPermohonan} diproses oleh Mudir Unit (${nextStatusPermohonan}). Catatan: ${catatan}`,
           selectedRequest.idPermohonan
         );
@@ -672,7 +672,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           type: 'success',
           text:
             decisionType === 'SETUJUI'
-              ? `Permohonan ${updatedReqObj.nomorPermohonan} disetujui, PDF resmi diterbitkan ke "${ARSIP_IZIN_ISO_FOLDER_NAME}", dan WA ke Pegawai dibuka.`
+              ? `Permohonan ${updatedReqObj.nomorPermohonan} disetujui lengkap (3 tanda tangan) & PDF resmi diterbitkan ke "${ARSIP_IZIN_ISO_FOLDER_NAME}". Silakan download surat izin & upload di ESSA.`
               : `Keputusan Mudir (${decisionType}) untuk ${updatedReqObj.nomorPermohonan} berhasil disimpan.`,
         });
       }
@@ -1073,6 +1073,10 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           {displayedRequests.map((req) => {
             const isApproved =
               req.statusPermohonan === 'DISETUJUI' || req.statusPermohonan === 'DIARSIPKAN';
+            const isAllSignaturesComplete =
+              hasValidSignature(req.ttdPemohonUrl) &&
+              hasValidSignature(req.ttdAtasanUrl) &&
+              hasValidSignature(req.ttdMudirUrl);
             const isMine = isRequestOwnedByUser(req, currentUser, store);
             const canEditMine =
               isMine &&
@@ -1133,6 +1137,18 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                       </>
                     )}
                   </div>
+
+                  {isAllSignaturesComplete && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 mt-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>
+                        Semua tanda tangan lengkap —{' '}
+                        <strong className="font-semibold">
+                          Silakan download surat izin &amp; upload di ESSA.
+                        </strong>
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">

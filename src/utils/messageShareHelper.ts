@@ -234,6 +234,9 @@ Alhamdulillah, permohonan *${request.jenisPermohonan} (${request.kategoriKeperlu
 • *Tanggal:* ${request.tanggalMulai} s/d ${request.tanggalSelesai} (${request.jumlahHari})
 • *Status:* ✅ DISETUJUI LENGKAP (3 Tanda Tangan)
 
+📌 *Langkah Selanjutnya:*
+Silakan download surat izin resmi (PDF) di bawah ini & upload di *ESSA*:
+
 📄 *Buka & Unduh PDF Resmi (A4):*
 👉 ${deepLinkUrl}
 

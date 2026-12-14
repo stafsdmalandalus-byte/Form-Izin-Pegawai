@@ -683,6 +683,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               const hasPemohonSig = hasValidSignature(req.ttdPemohonUrl);
               const hasAtasanSig = hasValidSignature(req.ttdAtasanUrl);
               const hasMudirSig = hasValidSignature(req.ttdMudirUrl);
+              const isAllSignaturesComplete = hasPemohonSig && hasAtasanSig && hasMudirSig;
               const emp = store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai);
 
               return (
@@ -874,6 +875,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {isAllSignaturesComplete && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
+                      <div className="flex items-center gap-2 font-medium">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span>
+                          Semua tanda tangan sudah lengkap.{' '}
+                          <strong className="font-semibold">
+                            Silakan download surat izin &amp; upload di ESSA.
+                          </strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => generateOfficialLeavePDF(req, emp, 'download')}
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download Surat Izin
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}

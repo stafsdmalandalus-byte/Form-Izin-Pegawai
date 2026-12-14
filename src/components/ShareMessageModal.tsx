@@ -226,6 +226,17 @@ export const ShareMessageModal: React.FC<ShareMessageModalProps> = ({
                 <span>{missingRequiredSignatureReason}</span>
               </div>
             )}
+            {hasPemohonSig && hasAtasanSig && hasMudirSig && (
+              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>
+                  Semua tanda tangan sudah lengkap.{' '}
+                  <strong className="font-semibold">
+                    Silakan download surat izin &amp; upload di ESSA.
+                  </strong>
+                </span>
+              </div>
+            )}
           </div>
 
           {/* 2. Pratinjau Langsung Surat Resmi AIS-FRM-SEK.02.11 yang Sudah Ditandatangani */}
