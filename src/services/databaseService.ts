@@ -399,8 +399,15 @@ export const deduplicateStoreRecords = (store: FullDatabaseStore): FullDatabaseS
   return store;
 };
 
+const normalizeRelId = (val?: string | null): string => {
+  const clean = String(val ?? '').trim();
+  return clean && clean !== 'undefined' && clean !== 'null' ? clean : '-';
+};
+
 /**
  * Sinkronisasi antara MASTER_PEGAWAI dan USERS:
+ * - Setiap perubahan di MASTER_PEGAWAI (terutama ID Atasan, ID Mudir, Unit, Email, Nama, ID Pegawai, Status)
+ *   otomatis memperbarui akun yang cocok di USERS (role khusus seperti ADMIN SDM/SUPER ADMIN tetap dipertahankan).
  * - Menghormati perubahan password yang dilakukan di sheet USERS maupun MASTER_PEGAWAI.
  * - Jika dipanggil setelah Pull dari Spreadsheet (fromSpreadsheetPull = true),
  *   menghapus akun atau data yang sudah dihapus di Google Spreadsheet.
@@ -436,16 +443,45 @@ export const ensureEmployeeUserSync = (
   }
 
   employees.forEach((emp) => {
-    const existingIdx = users.findIndex(
-      (u) =>
-        u.idPegawai === emp.idPegawai ||
-        u.idPegawai === emp.nip ||
-        u.namaPengguna.trim().toLowerCase() === emp.namaLengkap.trim().toLowerCase() ||
-        (emp.email && u.email.trim().toLowerCase() === emp.email.trim().toLowerCase())
-    );
+    const empIdClean = String(emp.idPegawai || emp.nip || '').trim();
+    const empNipClean = String(emp.nip || '').trim();
+    const empNameLower = String(emp.namaLengkap || '').trim().toLowerCase();
+    const empEmailLower = String(emp.email || '').trim().toLowerCase();
+
+    const existingIdx = users.findIndex((u) => {
+      const uEmpId = String(u.idPegawai || '').trim();
+      const uNameLower = String(u.namaPengguna || '').trim().toLowerCase();
+      const uEmailLower = String(u.email || '').trim().toLowerCase();
+      return (
+        (empIdClean && uEmpId === empIdClean) ||
+        (empNipClean && uEmpId === empNipClean) ||
+        (empNameLower && uNameLower === empNameLower) ||
+        (empEmailLower && uEmailLower && uEmailLower === empEmailLower)
+      );
+    });
+
+    const syncedIdAtasan = normalizeRelId(emp.idAtasanLangsung);
+    const syncedIdMudir = normalizeRelId(emp.idMudirUnit);
+    const syncedUnit = String(emp.unit || '').trim() || '-';
+    const syncedStatusAkun = normalizeAccountStatus(emp.statusAktif);
 
     if (existingIdx >= 0) {
       const existingUser = users[existingIdx];
+      const syncedEmail =
+        String(emp.email || '').trim() ||
+        String(existingUser.email || '').trim() ||
+        `${emp.nip || emp.idPegawai}@alandalus.sch.id`;
+
+      const sharedSyncedFields = {
+        idPegawai: emp.idPegawai,
+        namaPengguna: emp.namaLengkap,
+        email: syncedEmail,
+        unit: syncedUnit,
+        idAtasan: syncedIdAtasan,
+        idMudir: syncedIdMudir,
+        statusAkun: syncedStatusAkun,
+      };
+
       // Jika dari Spreadsheet Pull, prioritaskan password yang tertulis di sheet USERS (atau Tanggal Lahir di MASTER_PEGAWAI jika diisi)
       if (options?.fromSpreadsheetPull) {
         const userPlain = normalizeSpreadsheetPassword(existingUser.passwordPlain || '');
@@ -456,8 +492,7 @@ export const ensureEmployeeUserSync = (
         emp.tanggalLahir = resolvedPlain;
         users[existingIdx] = {
           ...existingUser,
-          idPegawai: emp.idPegawai,
-          namaPengguna: emp.namaLengkap,
+          ...sharedSyncedFields,
           passwordPlain: resolvedPlain,
           passwordHash: hashPassword(resolvedPlain),
         };
@@ -468,10 +503,14 @@ export const ensureEmployeeUserSync = (
           emp.tanggalLahir = birthPass;
           users[existingIdx] = {
             ...existingUser,
-            idPegawai: emp.idPegawai,
-            namaPengguna: emp.namaLengkap,
+            ...sharedSyncedFields,
             passwordPlain: birthPass,
             passwordHash: hashPassword(birthPass),
+          };
+        } else {
+          users[existingIdx] = {
+            ...existingUser,
+            ...sharedSyncedFields,
           };
         }
       }
@@ -704,37 +743,87 @@ export const hydrateRequestsWithApprovals = (
   });
 };
 
+let lastPersistedStoreRef: FullDatabaseStore | null = null;
+let lastPersistedJsonSnapshot = '';
+
+export const persistToLocalStorageFast = (store: FullDatabaseStore): void => {
+  if (typeof localStorage === 'undefined') return;
+  if (store === lastPersistedStoreRef) return;
+  try {
+    const serialized = JSON.stringify(store);
+    lastPersistedStoreRef = store;
+    if (serialized === lastPersistedJsonSnapshot) return;
+    localStorage.setItem(STORAGE_KEY, serialized);
+    lastPersistedJsonSnapshot = serialized;
+  } catch {
+    // Abaikan quota exceeded pada mode private / storage penuh
+  }
+};
+
 export const loadDatabase = (): FullDatabaseStore => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const initial = createInitialStore();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+      persistToLocalStorageFast(initial);
       return initial;
     }
     const parsed = JSON.parse(raw) as FullDatabaseStore;
+    let needsResave = false;
     if (!parsed.KETENTUAN_IZIN_CUTI) {
       parsed.KETENTUAN_IZIN_CUTI = [...INITIAL_LEAVE_POLICIES];
+      needsResave = true;
     }
-    if (!parsed.MASTER_PEGAWAI) parsed.MASTER_PEGAWAI = [];
-    if (!parsed.USERS) parsed.USERS = [];
-    if (!parsed.PERMOHONAN) parsed.PERMOHONAN = [];
-    if (!parsed.PERSETUJUAN) parsed.PERSETUJUAN = [];
-    if (!parsed.NOTIFIKASI) parsed.NOTIFIKASI = [];
-    if (!parsed.ARSIP_DOKUMEN) parsed.ARSIP_DOKUMEN = [];
-    if (!parsed.LOG_AKTIVITAS) parsed.LOG_AKTIVITAS = [];
-    if (!parsed.PENGATURAN) parsed.PENGATURAN = [...INITIAL_SETTINGS];
+    if (!parsed.MASTER_PEGAWAI) {
+      parsed.MASTER_PEGAWAI = [];
+      needsResave = true;
+    }
+    if (!parsed.USERS) {
+      parsed.USERS = [];
+      needsResave = true;
+    }
+    if (!parsed.PERMOHONAN) {
+      parsed.PERMOHONAN = [];
+      needsResave = true;
+    }
+    if (!parsed.PERSETUJUAN) {
+      parsed.PERSETUJUAN = [];
+      needsResave = true;
+    }
+    if (!parsed.NOTIFIKASI) {
+      parsed.NOTIFIKASI = [];
+      needsResave = true;
+    }
+    if (!parsed.ARSIP_DOKUMEN) {
+      parsed.ARSIP_DOKUMEN = [];
+      needsResave = true;
+    }
+    if (!parsed.LOG_AKTIVITAS) {
+      parsed.LOG_AKTIVITAS = [];
+      needsResave = true;
+    }
+    if (!parsed.PENGATURAN) {
+      parsed.PENGATURAN = [...INITIAL_SETTINGS];
+      needsResave = true;
+    }
     if (!parsed.status) {
       parsed.status = createInitialStore().status;
+      needsResave = true;
     }
     if (!parsed.status.gasWebAppUrl || !parsed.status.gasWebAppUrl.startsWith('https://script.google.com/')) {
       parsed.status.gasWebAppUrl = DEFAULT_GAS_WEB_APP_URL;
       parsed.status.connectionMode = 'GAS_CLOUD';
+      needsResave = true;
     }
 
     parsed.PERMOHONAN = hydrateRequestsWithApprovals(parsed.PERMOHONAN, parsed.PERSETUJUAN);
     deduplicateStoreRecords(parsed);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+    if (needsResave) {
+      persistToLocalStorageFast(parsed);
+    } else {
+      lastPersistedStoreRef = parsed;
+      lastPersistedJsonSnapshot = raw;
+    }
     return parsed;
   } catch {
     const initial = createInitialStore();
@@ -909,6 +998,58 @@ export const removeLeaveRequestFromStore = (
   };
 };
 
+let gasPushTimer: ReturnType<typeof setTimeout> | null = null;
+let gasPushInFlight = false;
+let pendingGasPushStore: FullDatabaseStore | null = null;
+
+const flushBackgroundGasPush = (): void => {
+  if (gasPushInFlight || !pendingGasPushStore) return;
+  const targetStore = pendingGasPushStore;
+  pendingGasPushStore = null;
+
+  const gasUrl = targetStore.status?.gasWebAppUrl;
+  if (!gasUrl || !gasUrl.startsWith('https://script.google.com/')) {
+    return;
+  }
+
+  gasPushInFlight = true;
+  syncPushToGasSpreadsheet(targetStore)
+    .catch(() => {
+      // Tetap tersimpan aman di lokal & server jika koneksi GAS sedang sibuk
+    })
+    .finally(() => {
+      gasPushInFlight = false;
+      if (pendingGasPushStore) {
+        flushBackgroundGasPush();
+      }
+    });
+};
+
+/**
+ * Antrean sinkronisasi Google Spreadsheet non-blocking (debounced & single-flight):
+ * menggabungkan beberapa mutasi berurutan menjadi 1 request latar belakang agar tidak membebani UI maupun GAS.
+ */
+export const scheduleBackgroundGasPush = (
+  store: FullDatabaseStore,
+  delayMs = 600
+): boolean => {
+  if (
+    !store.status?.gasWebAppUrl ||
+    !store.status.gasWebAppUrl.startsWith('https://script.google.com/')
+  ) {
+    return false;
+  }
+  pendingGasPushStore = store;
+  if (gasPushTimer) {
+    clearTimeout(gasPushTimer);
+  }
+  gasPushTimer = setTimeout(() => {
+    gasPushTimer = null;
+    flushBackgroundGasPush();
+  }, Math.max(0, delayMs));
+  return true;
+};
+
 export const saveDatabase = (
   store: FullDatabaseStore,
   options?: {
@@ -919,7 +1060,7 @@ export const saveDatabase = (
     deletedRequestIds?: string[];
   }
 ): void => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  persistToLocalStorageFast(store);
 
   const shouldSkipBootstrapPush =
     !options?.replaceAll && !options?.replaceEmployees && isBootstrapOnlyStore(store);
@@ -937,20 +1078,15 @@ export const saveDatabase = (
     }).catch(() => {});
   }
 
-  if (
-    !options?.skipCloudPush &&
-    store.status?.gasWebAppUrl &&
-    store.status.gasWebAppUrl.startsWith('https://script.google.com/')
-  ) {
-    syncPushToGasSpreadsheet(store).catch(() => {
-      // Tetap tersimpan aman di lokal jika koneksi internet sedang terputus
-    });
+  if (!options?.skipCloudPush) {
+    scheduleBackgroundGasPush(store, 650);
   }
 };
 
 /**
- * Menyimpan database dan MENUNGGU konfirmasi dari Server (/api/store) serta Google Spreadsheet
- * sebelum UI berpindah halaman atau membuka aplikasi WhatsApp di HP.
+ * Menyimpan database dan MENUNGGU konfirmasi cepat dari Server (/api/store, ~15-60ms),
+ * sementara sinkronisasi riwayat ke Google Spreadsheet dijalankan otomatis di latar belakang
+ * sehingga aksi pengguna (ajukan/TTD/setujui/hapus) merespons instan tanpa menunggu 12 detik.
  */
 export const saveDatabaseAsync = async (
   store: FullDatabaseStore,
@@ -960,9 +1096,16 @@ export const saveDatabaseAsync = async (
     replaceAll?: boolean;
     replaceEmployees?: boolean;
     deletedRequestIds?: string[];
+    awaitGas?: boolean;
   }
-): Promise<{ ok: boolean; serverOk: boolean; gasOk: boolean; error?: string }> => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+): Promise<{
+  ok: boolean;
+  serverOk: boolean;
+  gasOk: boolean;
+  gasQueued?: boolean;
+  error?: string;
+}> => {
+  persistToLocalStorageFast(store);
 
   const shouldSkipBootstrapPush =
     !options?.replaceAll && !options?.replaceEmployees && isBootstrapOnlyStore(store);
@@ -974,7 +1117,7 @@ export const saveDatabaseAsync = async (
     !options?.skipServerPush && !shouldSkipBootstrapPush && typeof window !== 'undefined'
       ? (async () => {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 9000);
+          const timer = setTimeout(() => controller.abort(), 5000);
           try {
             const res = await fetch('/api/store', {
               method: 'POST',
@@ -1003,27 +1146,39 @@ export const saveDatabaseAsync = async (
         })()
       : Promise.resolve(true);
 
-  const gasPromise =
-    !options?.skipCloudPush &&
-    store.status?.gasWebAppUrl &&
-    store.status.gasWebAppUrl.startsWith('https://script.google.com/')
-      ? Promise.race([
-          syncPushToGasSpreadsheet(store).then((r) => r.ok),
-          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12000)),
-        ])
-      : Promise.resolve(true);
+  const hasGasUrl = Boolean(
+    store.status?.gasWebAppUrl && store.status.gasWebAppUrl.startsWith('https://script.google.com/')
+  );
 
-  const [srvRes, gasRes] = await Promise.all([serverPromise, gasPromise]);
+  if (options?.awaitGas && !options?.skipCloudPush && hasGasUrl) {
+    const gasPromise = Promise.race([
+      syncPushToGasSpreadsheet(store).then((r) => r.ok),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12000)),
+    ]);
+    const [srvRes, gasRes] = await Promise.all([serverPromise, gasPromise]);
+    if (serverError) {
+      return { ok: false, serverOk: false, gasOk: gasRes, error: serverError };
+    }
+    return { ok: srvRes || gasRes, serverOk: srvRes, gasOk: gasRes };
+  }
+
+  const srvRes = await serverPromise;
 
   // Jika server menolak tegas karena pelanggaran validasi (misal TTD Pemohon kosong)
   if (serverError) {
-    return { ok: false, serverOk: false, gasOk: gasRes, error: serverError };
+    return { ok: false, serverOk: false, gasOk: false, error: serverError };
+  }
+
+  let gasQueued = false;
+  if (!options?.skipCloudPush && hasGasUrl) {
+    gasQueued = scheduleBackgroundGasPush(store, 250);
   }
 
   return {
-    ok: srvRes || gasRes,
+    ok: srvRes || gasQueued,
     serverOk: srvRes,
-    gasOk: gasRes,
+    gasOk: false,
+    gasQueued,
   };
 };
 
@@ -1483,23 +1638,207 @@ export const syncPullFromGasSpreadsheet = async (
           : current.PENGATURAN,
     };
 
+    const usersSnapshotBeforeSync = JSON.stringify(
+      pulledUsers.map((u) => [
+        u.idPegawai,
+        u.namaPengguna,
+        u.email,
+        u.unit,
+        normalizeRelId(u.idAtasan),
+        normalizeRelId(u.idMudir),
+        normalizeAccountStatus(u.statusAkun),
+      ])
+    );
+
     ensureEmployeeUserSync(nextStore, { fromSpreadsheetPull: true });
-    // Simpan ke localStorage & Supabase Server Store (authoritative employee sync)
+
+    const usersSnapshotAfterSync = JSON.stringify(
+      nextStore.USERS.map((u) => [
+        u.idPegawai,
+        u.namaPengguna,
+        u.email,
+        u.unit,
+        normalizeRelId(u.idAtasan),
+        normalizeRelId(u.idMudir),
+        normalizeAccountStatus(u.statusAkun),
+      ])
+    );
+    const usersUpdatedFromEmployees = usersSnapshotBeforeSync !== usersSnapshotAfterSync;
+
+    // Simpan ke localStorage & Server Store (authoritative employee sync).
+    // Jika sheet USERS ikut berubah otomatis (mis. idAtasan/idMudir/unit mengikuti MASTER_PEGAWAI), kirim balik ke Spreadsheet.
     saveDatabase(nextStore, {
-      skipCloudPush: !hadLegacyHashInSpreadsheet && deletedFromUsersSheet.size === 0,
+      skipCloudPush:
+        !hadLegacyHashInSpreadsheet &&
+        deletedFromUsersSheet.size === 0 &&
+        !usersUpdatedFromEmployees,
       replaceEmployees: true,
     });
 
     return {
       ok: true,
       store: nextStore,
-      message: `Berhasil menarik & menyinkronkan data terbaru dari Google Spreadsheet (${nextStore.MASTER_PEGAWAI.length} Pegawai, ${nextStore.USERS.length} Akun User, ${nextStore.PERMOHONAN.length} Permohonan). Data yang dihapus atau password yang diubah di Spreadsheet telah diterapkan.`,
+      message: usersUpdatedFromEmployees
+        ? `Berhasil menarik data terbaru (${nextStore.MASTER_PEGAWAI.length} Pegawai, ${nextStore.USERS.length} Akun User, ${nextStore.PERMOHONAN.length} Permohonan). Kolom USERS (ID Atasan, ID Mudir, Unit, Email, Status) otomatis diselaraskan dengan MASTER_PEGAWAI dan dikirim balik ke Spreadsheet.`
+        : `Berhasil menarik & menyinkronkan data terbaru dari Google Spreadsheet (${nextStore.MASTER_PEGAWAI.length} Pegawai, ${nextStore.USERS.length} Akun User, ${nextStore.PERMOHONAN.length} Permohonan). Data yang dihapus atau password yang diubah di Spreadsheet telah diterapkan.`,
     };
   } catch (err: any) {
     return {
       ok: false,
       store: current,
       message: `Gagal menarik data dari Google Apps Script: ${err?.message || 'Pastikan Web App di-deploy dengan akses Anyone (Siapa saja).'}`,
+    };
+  }
+};
+
+export interface DataPegawaiSyncSummary {
+  sourceSheetName: string;
+  totalRows: number;
+  addedEmployees: number;
+  updatedEmployees: number;
+  skippedRows: number;
+  addedUsers: number;
+  updatedUsers: number;
+  updatedAt: string;
+}
+
+/**
+ * Memicu fungsi Apps Script syncMasterPegawaiFromDataPegawai() untuk merapikan otomatis
+ * sheet MASTER_PEGAWAI dari sumber DATA PEGAWAI (yang terus diupdate real-time),
+ * sekaligus menyelaraskan tab USERS (ID Atasan, ID Mudir, Unit, Email, Status) tanpa menghapus Role/Password lama.
+ */
+export const syncMasterPegawaiFromSourceSheet = async (
+  gasWebAppUrl: string,
+  options?: { sourceSpreadsheetId?: string; sourceSheetName?: string }
+): Promise<{
+  ok: boolean;
+  store: FullDatabaseStore;
+  summary?: DataPegawaiSyncSummary;
+  message: string;
+}> => {
+  const current = loadDatabase();
+  const cleanUrl = (gasWebAppUrl || current.status?.gasWebAppUrl || '').trim();
+  if (!cleanUrl || !cleanUrl.startsWith('https://script.google.com/')) {
+    return {
+      ok: false,
+      store: current,
+      message: 'URL Web App Google Apps Script belum terhubung. Periksa menu Database & Apps Script.',
+    };
+  }
+
+  try {
+    const params = new URLSearchParams();
+    params.set('action', 'syncFromDataPegawai');
+    if (options?.sourceSheetName?.trim()) {
+      params.set('sheet', options.sourceSheetName.trim());
+    }
+    if (options?.sourceSpreadsheetId?.trim()) {
+      params.set('sourceId', options.sourceSpreadsheetId.trim());
+    }
+    params.set('_t', String(Date.now()));
+
+    const sep = cleanUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${cleanUrl}${sep}${params.toString()}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+
+    const json = await res.json().catch(() => null);
+    if (!json || json.success === false) {
+      return {
+        ok: false,
+        store: current,
+        message:
+          json?.error ||
+          'Fitur belum aktif di Apps Script Anda. Salin & deploy ulang kode AllInOne_Koneksi_Penuh.gs terbaru dari menu Database & Sheets.',
+      };
+    }
+
+    if (!json.data || !Array.isArray(json.data.MASTER_PEGAWAI)) {
+      return {
+        ok: false,
+        store: current,
+        message:
+          'Respon Apps Script lama terdeteksi (belum menyertakan fungsi syncFromDataPegawai). Silakan salin ulang kode AllInOne_Koneksi_Penuh.gs terbaru lalu Deploy ulang Web App.',
+      };
+    }
+
+    const summary = json.summary as DataPegawaiSyncSummary | undefined;
+    const data = json.data;
+    const ts = nowStr();
+
+    const pulledUsers: UserAccount[] = (Array.isArray(data.USERS) ? data.USERS : []).map((u: any) => {
+      const rawCell = String(u.password ?? u.passwordPlain ?? u.passwordHash ?? '').trim();
+      const isHash = rawCell.startsWith('SHA256$');
+      const normalizedPlain = isHash ? '' : normalizeSpreadsheetPassword(rawCell);
+      const prevUser = current.USERS.find(
+        (cu) =>
+          cu.userId === u.userId ||
+          cu.idPegawai === u.idPegawai ||
+          (cu.email && u.email && cu.email.toLowerCase() === String(u.email).toLowerCase())
+      );
+      const finalPlain =
+        normalizedPlain ||
+        prevUser?.passwordPlain ||
+        extractDdMmYyyyFromNip(String(u.idPegawai || '')) ||
+        '10112026';
+
+      return {
+        ...u,
+        role: normalizeUserRole(u.role),
+        statusAkun: normalizeAccountStatus(u.statusAkun),
+        idAtasan: normalizeRelId(u.idAtasan),
+        idMudir: normalizeRelId(u.idMudir),
+        passwordPlain: finalPlain,
+        passwordHash: hashPassword(finalPlain),
+      } as UserAccount;
+    });
+
+    const pulledEmployees: Employee[] = data.MASTER_PEGAWAI.map((emp: any) => ({
+      ...emp,
+      idAtasanLangsung: normalizeRelId(emp.idAtasanLangsung),
+      idMudirUnit: normalizeRelId(emp.idMudirUnit),
+      statusAktif: normalizeAccountStatus(emp.statusAktif),
+      tanggalLahir:
+        normalizeSpreadsheetPassword(emp.tanggalLahir || '') ||
+        extractDdMmYyyyFromNip(emp.nip || '') ||
+        '01011995',
+    }));
+
+    const nextStore: FullDatabaseStore = {
+      ...current,
+      status: {
+        ...current.status,
+        isInitialized: true,
+        gasWebAppUrl: cleanUrl,
+        connectionMode: 'GAS_CLOUD',
+        spreadsheetId: data.spreadsheetId || current.status.spreadsheetId,
+        spreadsheetName: data.spreadsheetName || current.status.spreadsheetName,
+        lastSetupTime: ts,
+      },
+      MASTER_PEGAWAI: pulledEmployees,
+      USERS: pulledUsers,
+    };
+
+    ensureEmployeeUserSync(nextStore, { fromSpreadsheetPull: true });
+    saveDatabase(nextStore, {
+      skipCloudPush: true,
+      replaceEmployees: true,
+    });
+
+    return {
+      ok: true,
+      store: nextStore,
+      summary,
+      message: summary
+        ? `MASTER_PEGAWAI berhasil dirapikan dari "${summary.sourceSheetName}" (${summary.totalRows} pegawai: +${summary.addedEmployees} baru, ${summary.updatedEmployees} diperbarui) dan ${summary.addedUsers + summary.updatedUsers} akun USERS otomatis ikut diselaraskan.`
+        : `MASTER_PEGAWAI (${nextStore.MASTER_PEGAWAI.length} pegawai) dan USERS (${nextStore.USERS.length} akun) berhasil dirapikan dari sumber DATA PEGAWAI.`,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      store: current,
+      message: `Gagal menjalankan perapihan otomatis dari DATA PEGAWAI: ${err?.message || 'Periksa koneksi internet & Deploy Web App (Anyone).'}`,
     };
   }
 };

@@ -14,6 +14,7 @@ import {
   mergeLeaveRequests,
   normalizeAccountStatus,
   normalizeUserRole,
+  persistToLocalStorageFast,
   recordActivity,
   removeLeaveRequestFromStore,
   saveDatabase,
@@ -43,6 +44,12 @@ import { MasterDataPegawaiView } from './components/MasterDataPegawaiView';
 import { ArchiveReportsPoliciesView } from './components/ArchiveReportsPoliciesView';
 import { SystemDatabaseBackendView } from './components/SystemDatabaseBackendView';
 import { OfficialFormModal } from './components/OfficialFormModal';
+import {
+  FullscreenButton,
+  OfflineIndicator,
+  PWAInstallButton,
+  PWAInstallPromptBanner,
+} from './components/PWAInstallUI';
 import { AL_ANDALUS_LOGO_PATH } from './utils/pdfGenerator';
 import {
   LayoutDashboard,
@@ -251,6 +258,7 @@ export function App() {
   const [firestoreStats, setFirestoreStats] = useState<FirestoreSyncStats | null>(null);
   const [isGoogleLoggingIn, setIsGoogleLoggingIn] = useState(false);
   const autoMigratedRef = React.useRef(false);
+  const lastServerSyncAtRef = React.useRef<number>(0);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -260,13 +268,18 @@ export function App() {
     return () => unsub();
   }, []);
 
-  // Simpan ke localStorage saja saat state React berubah (write ke Supabase/server dilakukan langsung oleh aksi mutasi agar browser baru tidak pernah menimpa database dengan 5 akun bawaan)
+  // Simpan ringan ke localStorage (O(1) skip jika referensi state sama) tanpa memicu push berulang
   useEffect(() => {
-    saveDatabase(store, { skipCloudPush: true, skipServerPush: true });
+    persistToLocalStorageFast(store);
   }, [store]);
 
-  // Fungsi sinkronisasi terpusat: menarik daftar pegawai, surat & TTD terbaru dari /api/store dan fallback langsung ke Google Spreadsheet jika masih kosong
+  // Fungsi sinkronisasi terpusat cepat: menarik snapshot terbaru dari memory cache /api/store (<50ms, gzip)
   const refreshLatestData = React.useCallback(async (forceRefresh = false) => {
+    const now = Date.now();
+    if (!forceRefresh && lastServerSyncAtRef.current > 0 && now - lastServerSyncAtRef.current < 5000) {
+      return;
+    }
+    lastServerSyncAtRef.current = now;
     setIsSyncingData(true);
     try {
       const serverMerged = await syncFromServerStore(forceRefresh);
@@ -281,9 +294,16 @@ export function App() {
         gasUrl.startsWith('https://script.google.com/') &&
         (!serverMerged || onlyBootstrap)
       ) {
-        const res = await syncPullFromGasSpreadsheet(gasUrl);
-        if (res.ok) {
-          setStore(res.store);
+        if (forceRefresh) {
+          const res = await syncPullFromGasSpreadsheet(gasUrl);
+          if (res.ok) {
+            setStore(res.store);
+          }
+        } else {
+          // Tarik di latar belakang agar tampilan tetap instan merespons
+          syncPullFromGasSpreadsheet(gasUrl).then((res) => {
+            if (res.ok) setStore(res.store);
+          });
         }
       }
     } finally {
@@ -650,10 +670,10 @@ export function App() {
             cleanPass
           );
         }
-      } else if (gasUrl && gasUrl.startsWith('https://script.google.com/')) {
-        // Sinkronisasi latar belakang tanpa memblokir tombol login
-        syncPullFromGasSpreadsheet(gasUrl).then((res) => {
-          if (res.ok) setStore(res.store);
+      } else {
+        // Sinkronisasi cepat dari cache server di latar belakang tanpa memanggil GAS penuh saat login
+        syncFromServerStore(false).then((srvStore) => {
+          if (srvStore) setStore(srvStore);
         });
       }
 
@@ -708,7 +728,7 @@ export function App() {
         `Pegawai ${targetEmployee.namaLengkap} (${activeUserAccount.role}) berhasil login.`
       );
 
-      saveDatabase(updatedStore);
+      saveDatabase(updatedStore, { skipCloudPush: true });
       setStore(updatedStore);
       const normRole = normalizeUserRole(activeUserAccount.role);
       const isAdmin = normRole === 'ADMIN SDM' || normRole === 'SUPER ADMIN';
@@ -1059,16 +1079,17 @@ export function App() {
       if (firebaseUser && isFirebaseAdmin && fsRes.ok) {
         syncedTargets.push('Database Firestore');
       }
+      if (persistRes.serverOk) {
+        syncedTargets.push('Server Database');
+      }
       if (persistRes.gasOk) {
         syncedTargets.push('Google Spreadsheet');
-      } else if (persistRes.serverOk) {
-        syncedTargets.push('Server Database');
       }
 
       if (!fsRes.ok && firebaseUser && isFirebaseAdmin) {
         setDeleteFeedback({
           type: 'error',
-          text: `Pengajuan ${target.nomorPermohonan} (${target.namaPegawai}) dihapus dari aplikasi & Spreadsheet, namun sinkronisasi Firestore terkendala: ${fsRes.error || 'izin ditolak'}.`,
+          text: `Pengajuan ${target.nomorPermohonan} (${target.namaPegawai}) dihapus dari ${syncedTargets.join(' & ')}, namun sinkronisasi Firestore terkendala: ${fsRes.error || 'izin ditolak'}.`,
         });
       } else if (
         updatedStore.status?.gasWebAppUrl &&
@@ -1077,7 +1098,7 @@ export function App() {
       ) {
         setDeleteFeedback({
           type: 'success',
-          text: `Pengajuan ${target.nomorPermohonan} (${target.namaPegawai}) berhasil dihapus di ${syncedTargets.join(' & ')}. Sinkronisasi Spreadsheet akan menyusul otomatis.`,
+          text: `Pengajuan ${target.nomorPermohonan} (${target.namaPegawai}) berhasil dihapus di ${syncedTargets.join(' & ')}. Riwayat Google Spreadsheet disinkronkan otomatis di latar belakang.`,
         });
       } else {
         setDeleteFeedback({
@@ -1121,12 +1142,14 @@ export function App() {
       (e) => normalizeAccountStatus(e.statusAktif) === 'Aktif'
     ).length;
     return (
-      <div className="min-h-[100dvh] bg-slate-50 flex flex-col justify-between px-3.5 sm:px-4 py-6 sm:py-10 overflow-x-hidden">
+      <div className="min-h-[100dvh] bg-slate-50 flex flex-col justify-between px-4 py-8 overflow-x-hidden">
+        <OfflineIndicator />
+        <PWAInstallPromptBanner />
         <div className="flex-1 flex items-center justify-center">
-          <div className="w-full max-w-md space-y-5 sm:space-y-6">
-            {/* Identitas Pesantren Ringkas */}
-            <div className="text-center space-y-2">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 bg-white border border-slate-200 rounded-xl mx-auto flex items-center justify-center p-2">
+          <div className="w-full max-w-sm space-y-6">
+            {/* Identitas Pesantren */}
+            <div className="text-center space-y-2.5">
+              <div className="w-14 h-14 bg-white border border-[#E2E8F0] rounded-2xl mx-auto flex items-center justify-center p-2.5">
                 <img
                   src={AL_ANDALUS_LOGO_PATH}
                   alt="Logo Pesantren Islam Internasional Al-Andalus"
@@ -1135,10 +1158,10 @@ export function App() {
                 />
               </div>
               <div>
-                <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                <h1 className="text-base sm:text-lg font-semibold text-[#0F172A] tracking-tight">
                   SIM Izin &amp; Cuti Pegawai
                 </h1>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-[#475569] mt-0.5">
                   Pesantren Islam Internasional Al-Andalus
                 </p>
               </div>
@@ -1147,10 +1170,10 @@ export function App() {
             {/* Kartu Form Login */}
             <form
               onSubmit={handleLoginSubmit}
-              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs"
+              className="bg-white border border-[#E2E8F0] rounded-2xl p-6 sm:p-8 space-y-5 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
             >
               {loginError && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start justify-between gap-2">
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start justify-between gap-2">
                   <span>{loginError}</span>
                   <button
                     type="button"
@@ -1167,11 +1190,11 @@ export function App() {
                 type="button"
                 disabled={isGoogleLoggingIn || isLoggingIn}
                 onClick={() => void handleGoogleSignIn(false)}
-                className="w-full min-h-[46px] py-2.5 px-4 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
+                className="w-full min-h-[46px] py-2.5 px-4 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-[#E2E8F0] disabled:opacity-60 rounded-xl transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
               >
                 {isGoogleLoggingIn ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                    <Loader2 className="w-4 h-4 animate-spin text-[#065F46]" />
                     <span>Menghubungkan Google...</span>
                   </>
                 ) : (
@@ -1200,11 +1223,9 @@ export function App() {
               </button>
 
               <div className="relative flex items-center py-0.5">
-                <div className="flex-grow border-t border-slate-200" />
-                <span className="shrink mx-3 text-[11px] text-slate-400">
-                  atau Nama &amp; Tanggal Lahir
-                </span>
-                <div className="flex-grow border-t border-slate-200" />
+                <div className="flex-grow border-t border-[#E2E8F0]" />
+                <span className="shrink mx-3 text-[11px] text-slate-400">atau</span>
+                <div className="flex-grow border-t border-[#E2E8F0]" />
               </div>
 
               {/* Input Nama Pegawai */}
@@ -1212,12 +1233,12 @@ export function App() {
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <label
                     htmlFor="login-employee-name"
-                    className="block text-xs font-semibold text-slate-700"
+                    className="block text-xs font-medium text-slate-700"
                   >
                     Nama Pegawai
                   </label>
                   {isSyncingData || !isInitialSyncDone ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#065F46]">
                       <Loader2 className="w-3 h-3 animate-spin" />
                       Memuat...
                     </span>
@@ -1225,7 +1246,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => refreshLatestData(true)}
-                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-emerald-700 transition-colors"
+                      className="inline-flex items-center gap-1 text-[11px] text-[#475569] hover:text-[#065F46] transition-colors"
                       title="Muat ulang daftar pegawai dari Google Spreadsheet"
                     >
                       <RefreshCw className="w-3 h-3" />
@@ -1272,7 +1293,7 @@ export function App() {
                       setLoginError(null);
                     }}
                     placeholder="Ketik nama Anda..."
-                    className="w-full min-h-[46px] pl-9 pr-9 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
+                    className="w-full min-h-[46px] pl-9 pr-9 py-2 text-base sm:text-sm bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#065F46] focus:border-[#065F46] transition-colors"
                   />
                   {loginNameQuery && (
                     <button
@@ -1293,11 +1314,11 @@ export function App() {
 
                 {/* Dropdown Autocomplete */}
                 {showNameDropdown && loginNameQuery.trim().length > 0 && (
-                  <div className="mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-md max-h-56 overflow-y-auto z-30 divide-y divide-slate-100">
+                  <div className="mt-1 w-full bg-white border border-[#E2E8F0] rounded-xl shadow-md max-h-56 overflow-y-auto z-30 divide-y divide-slate-100">
                     {matchingEmployees.length === 0 ? (
                       !isInitialSyncDone || isSyncingData ? (
-                        <div className="p-3 text-xs text-slate-600 bg-slate-50 flex items-center gap-2">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />
+                        <div className="p-3 text-xs text-[#475569] bg-slate-50 flex items-center gap-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#065F46] shrink-0" />
                           <span>Sedang memuat daftar pegawai dari Google Spreadsheet...</span>
                         </div>
                       ) : (
@@ -1310,7 +1331,7 @@ export function App() {
                               refreshLatestData(true);
                             }}
                             onClick={() => refreshLatestData(true)}
-                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-red-200 text-red-800 hover:bg-red-100 rounded-md"
+                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-red-200 text-red-800 hover:bg-red-100 rounded-xl"
                           >
                             <RefreshCw className="w-3 h-3" />
                             Muat Ulang
@@ -1344,16 +1365,16 @@ export function App() {
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-900 truncate">
+                              <div className="text-xs font-semibold text-[#0F172A] truncate">
                                 {emp.namaLengkap}
                               </div>
-                              <div className="text-[11px] text-slate-500 truncate">
+                              <div className="text-[11px] text-[#475569] truncate">
                                 {emp.jabatan}
                               </div>
                             </div>
                             <CheckCircle2
                               className={`w-4 h-4 shrink-0 ${
-                                isSelected ? 'text-emerald-700' : 'text-slate-300'
+                                isSelected ? 'text-[#065F46]' : 'text-slate-300'
                               }`}
                             />
                           </button>
@@ -1364,16 +1385,16 @@ export function App() {
                 )}
 
                 {selectedLoginEmployee && !showNameDropdown && (
-                  <div className="mt-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                  <div className="mt-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <span className="font-semibold text-emerald-950 block truncate">
                         {selectedLoginEmployee.namaLengkap}
                       </span>
-                      <span className="text-[11px] text-emerald-800 block truncate">
+                      <span className="text-[11px] text-[#065F46] block truncate">
                         {selectedLoginEmployee.jabatan}
                       </span>
                     </div>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-[#065F46] shrink-0" />
                   </div>
                 )}
               </div>
@@ -1382,7 +1403,7 @@ export function App() {
               <div>
                 <label
                   htmlFor="login-password"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-medium text-slate-700 mb-1.5"
                 >
                   Password / Tanggal Lahir
                 </label>
@@ -1398,7 +1419,7 @@ export function App() {
                       setLoginError(null);
                     }}
                     placeholder="ddmmyyyy"
-                    className="w-full min-h-[46px] pl-9 pr-10 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
+                    className="w-full min-h-[46px] pl-9 pr-10 py-2 text-base sm:text-sm font-mono bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] text-[#0F172A] placeholder:text-slate-400 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-[#065F46] focus:border-[#065F46] transition-colors"
                   />
                   <button
                     type="button"
@@ -1414,7 +1435,7 @@ export function App() {
               <button
                 type="submit"
                 disabled={isLoggingIn}
-                className="w-full min-h-[46px] py-2.5 px-4 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] py-2.5 px-4 text-sm font-semibold text-white bg-[#065F46] hover:bg-[#047857] disabled:opacity-60 rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isLoggingIn ? (
                   <>
@@ -1428,16 +1449,16 @@ export function App() {
                   </>
                 )}
               </button>
-
-              <p className="text-center text-[11px] text-slate-500">
-                Kendala login? Hubungi Admin SDM Pesantren Al-Andalus.
-              </p>
             </form>
+
+            <div className="flex justify-center">
+              <PWAInstallButton variant="compact" />
+            </div>
           </div>
         </div>
 
-        <footer className="text-center pt-6 text-[11px] text-slate-400">
-          Divisi SDM &amp; Penjaminan Mutu · AIS-FRM-SEK.02.11 Rev. 1
+        <footer className="text-center pt-4 text-[11px] text-slate-400">
+          Pesantren Islam Internasional Al-Andalus
         </footer>
       </div>
     );
@@ -1533,6 +1554,8 @@ export function App() {
 
   return (
     <div className="min-h-[100dvh] lg:h-screen lg:overflow-hidden bg-slate-50 flex flex-col lg:flex-row overflow-x-hidden">
+      <OfflineIndicator />
+      <PWAInstallPromptBanner />
       {/* Overlay Mobile Drawer */}
       {mobileSidebarOpen && (
         <div
@@ -1543,13 +1566,13 @@ export function App() {
 
       {/* SIDEBAR MINIMALIS */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 lg:static lg:h-full lg:translate-x-0 shrink-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-[#E2E8F0] flex flex-col justify-between transition-transform duration-200 lg:static lg:h-full lg:translate-x-0 shrink-0 ${
           mobileSidebarOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
         }`}
       >
         <div className="flex-1 flex flex-col min-h-0">
           {/* Brand Header */}
-          <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="h-14 px-4 border-b border-[#E2E8F0] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src={AL_ANDALUS_LOGO_PATH}
@@ -1557,14 +1580,14 @@ export function App() {
                 referrerPolicy="no-referrer"
                 className="w-6 h-6 object-contain shrink-0"
               />
-              <span className="text-sm font-bold text-slate-900 tracking-tight truncate">
+              <span className="text-sm font-bold text-[#0F172A] tracking-tight truncate">
                 SIM Al-Andalus
               </span>
             </div>
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
-              className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+              className="lg:hidden p-1.5 text-[#475569] hover:text-[#0F172A] rounded-xl"
               aria-label="Tutup menu"
             >
               <X className="w-4 h-4" />
@@ -1586,20 +1609,24 @@ export function App() {
                     setActiveMenu(item.id);
                     setMobileSidebarOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs font-medium rounded-xl transition-colors whitespace-nowrap ${
                     isActive
-                      ? 'bg-emerald-50 text-emerald-800 font-semibold'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-[#065F46] text-white shadow-[0_1px_2px_rgba(6,95,70,0.25)]'
+                      : 'text-[#475569] hover:bg-slate-100 hover:text-[#0F172A]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span className={isActive ? 'text-emerald-700' : 'text-slate-400'}>
+                    <span className={isActive ? 'text-white' : 'text-slate-400'}>
                       {item.icon}
                     </span>
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
+                    <span
+                      className={`font-mono text-[11px] font-semibold tabular-nums ${
+                        isActive ? 'text-white' : 'text-[#065F46]'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   )}
@@ -1610,12 +1637,12 @@ export function App() {
         </div>
 
         {/* Footer Sidebar: Profil, Switch Akun Admin SDM, Password & Keluar */}
-        <div className="p-3 border-t border-slate-200 space-y-2.5 text-xs">
+        <div className="p-3 border-t border-[#E2E8F0] space-y-2.5 text-xs">
           <div className="px-1">
-            <div className="font-semibold text-slate-900 truncate">
+            <div className="font-semibold text-[#0F172A] truncate">
               {currentUser.namaPengguna}
             </div>
-            <div className="text-[11px] text-slate-500 truncate">
+            <div className="text-[11px] text-[#475569] truncate">
               {normalizedCurrentRole} · {currentUser.unit}
             </div>
           </div>
@@ -1625,7 +1652,7 @@ export function App() {
               value={currentUser.userId}
               onChange={(e) => handleRequestSwitchAccount(e.target.value)}
               aria-label="Pindah akun pegawai"
-              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 text-slate-800 border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#065F46]"
             >
               {store.USERS.map((u, idx) => (
                 <option key={`${u.userId}-${idx}`} value={u.userId}>
@@ -1635,6 +1662,8 @@ export function App() {
             </select>
           )}
 
+          <PWAInstallButton variant="sidebar" />
+
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -1643,7 +1672,7 @@ export function App() {
                 setShowChangePassModal(true);
                 setMobileSidebarOpen(false);
               }}
-              className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
             >
               <KeyRound className="w-3.5 h-3.5" />
               Password
@@ -1652,7 +1681,7 @@ export function App() {
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-red-700 bg-white border border-slate-200 hover:bg-red-50 rounded-lg transition-colors"
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-red-700 bg-white border border-[#E2E8F0] hover:bg-red-50 rounded-xl transition-colors whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
               Keluar
@@ -1664,35 +1693,45 @@ export function App() {
       {/* KONTEN UTAMA */}
       <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto pb-20 lg:pb-0 overflow-x-hidden">
         {/* Top Bar Ringkas */}
-        <header className="h-14 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 shrink-0">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        <header className="h-14 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 shrink-0"
+              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center -ml-1 text-[#475569] hover:text-[#0F172A] rounded-xl hover:bg-slate-100 shrink-0"
               aria-label="Buka menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="text-sm font-semibold text-slate-900 truncate">
+            <span className="text-sm font-semibold text-[#0F172A] truncate">
               {currentMenuMeta?.label || 'Beranda'}
-            </span>
-            <span className="hidden sm:inline text-slate-300">/</span>
-            <span className="hidden sm:inline text-xs text-slate-500 truncate">
-              {currentUser.namaPengguna}
             </span>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <PWAInstallButton variant="compact" />
+            <FullscreenButton />
             <button
               type="button"
               onClick={() => refreshLatestData(true)}
               disabled={isSyncingData}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
-              title="Tarik data pegawai, surat & tanda tangan terbaru"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-xs font-medium text-[#475569] hover:text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap disabled:opacity-60"
+              title="Segarkan data"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingData ? 'animate-spin text-emerald-700' : ''}`} />
-              <span className="hidden sm:inline">{isSyncingData ? 'Menyinkron...' : 'Segarkan'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingData ? 'animate-spin text-[#065F46]' : ''}`} />
+              <span className="hidden sm:inline">{isSyncingData ? 'Memuat...' : 'Segarkan'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveMenu('notifikasi')}
+              className="relative p-2 text-[#475569] hover:text-[#0F172A] rounded-xl hover:bg-slate-100 transition-colors"
+              aria-label="Notifikasi"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-emerald-600 rounded-full" />
+              )}
             </button>
 
             <button
@@ -1701,43 +1740,21 @@ export function App() {
                 setEditingRequest(null);
                 setActiveMenu('permohonan_baru');
               }}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#065F46] hover:bg-[#047857] text-white rounded-xl transition-colors whitespace-nowrap shrink-0"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
               Ajukan
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveMenu('notifikasi')}
-              className="relative p-2 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
-              aria-label="Notifikasi"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadNotifCount > 0 && (
-                <span className="absolute top-1 right-1 w-2 h-2 bg-emerald-600 rounded-full" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="p-2 text-slate-500 hover:text-red-700 rounded-lg hover:bg-slate-100 transition-colors"
-              title="Keluar Sesi"
-              aria-label="Keluar Sesi"
-            >
-              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>
 
         {/* Viewport Konten */}
-        <main className="flex-1 p-3 sm:p-6 max-w-6xl w-full mx-auto min-w-0">
+        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-6xl w-full mx-auto min-w-0">
           {deleteFeedback && (
             <div
               className={`mb-4 px-4 py-3 rounded-xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${
                 deleteFeedback.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  ? 'bg-emerald-50 border-emerald-200 text-[#065F46]'
                   : 'bg-red-50 border-red-200 text-red-900'
               }`}
             >
@@ -1745,7 +1762,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setDeleteFeedback(null)}
-                className="text-slate-500 hover:text-slate-800 shrink-0"
+                className="text-[#475569] hover:text-slate-800 shrink-0"
                 aria-label="Tutup pesan"
               >
                 <X className="w-4 h-4" />
@@ -1851,8 +1868,8 @@ export function App() {
             <div className="space-y-4 max-w-3xl mx-auto">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-lg font-bold text-slate-900">Notifikasi</h1>
-                  <p className="text-xs text-slate-500">
+                  <h1 className="text-lg font-semibold text-[#0F172A]">Notifikasi</h1>
+                  <p className="text-xs text-[#475569]">
                     {myNotifications.length} pemberitahuan tercatat
                   </p>
                 </div>
@@ -1860,7 +1877,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={handleMarkAllNotificationsRead}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#065F46] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     Tandai Semua Dibaca
@@ -1869,11 +1886,11 @@ export function App() {
               </div>
 
               {myNotifications.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+                <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-8 text-center text-xs text-[#475569]">
                   Belum ada notifikasi.
                 </div>
               ) : (
-                <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+                <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] divide-y divide-slate-100">
                   {myNotifications.map((n) => {
                     const isUnread = n.statusDibaca === 'BELUM DIBACA';
                     return (
@@ -1885,14 +1902,14 @@ export function App() {
                       >
                         <div className="space-y-1 text-xs min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-slate-900">{n.judul}</span>
+                            <span className="font-semibold text-[#0F172A]">{n.judul}</span>
                             {isUnread && (
-                              <span className="text-[11px] font-semibold text-emerald-700">
+                              <span className="text-[11px] font-semibold text-[#065F46]">
                                 · Baru
                               </span>
                             )}
                           </div>
-                          <p className="text-slate-600 leading-relaxed">{n.pesan}</p>
+                          <p className="text-[#475569] leading-relaxed">{n.pesan}</p>
                           <div className="text-[11px] text-slate-400 font-mono tabular-nums">
                             {n.waktuDibuat} · Ref {n.idPermohonan}
                           </div>
@@ -1902,7 +1919,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => handleMarkNotificationRead(n.idNotifikasi)}
-                            className="self-start px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shrink-0"
+                            className="self-start px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl shrink-0"
                           >
                             Dibaca
                           </button>
@@ -1933,20 +1950,20 @@ export function App() {
           )}
         </main>
 
-        {/* Footer Ringkas */}
-        <footer className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-white flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-1 shrink-0">
-          <span>Pesantren Islam Internasional Al-Andalus · SIM Izin &amp; Cuti</span>
-          <span className="font-mono tabular-nums">AIS-FRM-SEK.02.11 · {wibTime}</span>
+        {/* Footer Ringkas (tersembunyi saat mode aplikasi standalone) */}
+        <footer className="hide-in-standalone hidden lg:flex px-6 py-2.5 border-t border-[#E2E8F0] bg-white items-center justify-between text-[11px] text-slate-400 shrink-0">
+          <span>Pesantren Islam Internasional Al-Andalus</span>
+          <span className="font-mono tabular-nums">{wibTime}</span>
         </footer>
       </div>
 
       {/* Navigasi Bawah Mobile Ringkas */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 min-h-[56px] pb-[env(safe-area-inset-bottom)]">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 min-h-[60px] pb-[env(safe-area-inset-bottom)]">
         <button
           type="button"
           onClick={() => setActiveMenu('dashboard')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            activeMenu === 'dashboard' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
+            activeMenu === 'dashboard' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
           <LayoutDashboard className="w-4 h-4" />
@@ -1959,7 +1976,7 @@ export function App() {
             setActiveMenu('permohonan_baru');
           }}
           className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            activeMenu === 'permohonan_baru' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
+            activeMenu === 'permohonan_baru' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
           <FilePlus2 className="w-4 h-4" />
@@ -1969,7 +1986,7 @@ export function App() {
           type="button"
           onClick={() => setActiveMenu('persetujuan')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            activeMenu === 'persetujuan' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
+            activeMenu === 'persetujuan' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
           <CheckSquare className="w-4 h-4" />
@@ -1979,7 +1996,7 @@ export function App() {
           type="button"
           onClick={() => setActiveMenu('arsip')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            activeMenu === 'arsip' ? 'text-emerald-700 font-semibold' : 'text-slate-500'
+            activeMenu === 'arsip' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
           <Archive className="w-4 h-4" />
@@ -1988,7 +2005,7 @@ export function App() {
         <button
           type="button"
           onClick={() => setMobileSidebarOpen(true)}
-          className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-500"
+          className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#475569]"
         >
           <Menu className="w-4 h-4" />
           <span>Menu</span>
@@ -2001,16 +2018,16 @@ export function App() {
       {/* Modal Ubah Password */}
       {showChangePassModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-sm w-full shadow-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] max-w-sm w-full shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Ubah Password</h3>
-                <p className="text-[11px] text-slate-500">{currentUser.namaPengguna}</p>
+                <h3 className="text-sm font-semibold text-[#0F172A]">Ubah Password</h3>
+                <p className="text-[11px] text-[#475569]">{currentUser.namaPengguna}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowChangePassModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-xl"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2019,9 +2036,9 @@ export function App() {
             <form onSubmit={handleSaveMyNewPassword} className="p-5 space-y-3.5 text-xs">
               {changePassMsg && (
                 <div
-                  className={`p-3 rounded-lg border ${
+                  className={`p-3 rounded-xl border ${
                     changePassMsg.type === 'success'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      ? 'bg-emerald-50 border-emerald-200 text-[#065F46]'
                       : 'bg-red-50 border-red-200 text-red-900'
                   }`}
                 >
@@ -2030,7 +2047,7 @@ export function App() {
               )}
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   Password Saat Ini
                 </label>
                 <input
@@ -2039,12 +2056,12 @@ export function App() {
                   value={oldPassInput}
                   onChange={(e) => setOldPassInput(e.target.value)}
                   placeholder="Password lama / ddmmyyyy"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] font-mono focus:outline-none focus:ring-2 focus:ring-[#065F46]"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   Password Baru
                 </label>
                 <input
@@ -2053,12 +2070,12 @@ export function App() {
                   value={newPassInput}
                   onChange={(e) => setNewPassInput(e.target.value)}
                   placeholder="Minimal 4 karakter"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] font-mono focus:outline-none focus:ring-2 focus:ring-[#065F46]"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   Konfirmasi Password Baru
                 </label>
                 <input
@@ -2067,7 +2084,7 @@ export function App() {
                   value={confirmPassInput}
                   onChange={(e) => setConfirmPassInput(e.target.value)}
                   placeholder="Ulangi password baru"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] font-mono focus:outline-none focus:ring-2 focus:ring-[#065F46]"
                 />
               </div>
 
@@ -2075,13 +2092,13 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setShowChangePassModal(false)}
-                  className="px-3.5 py-2 font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                  className="px-3.5 py-2 font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                  className="px-4 py-2 font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl"
                 >
                   Simpan
                 </button>
@@ -2094,14 +2111,14 @@ export function App() {
       {/* MODAL KONFIRMASI HAPUS PENGAJUAN (KHUSUS ADMIN SDM) */}
       {deleteTargetRequest && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full shadow-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 bg-red-50/70">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] max-w-md w-full shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-2 bg-red-50/70">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Hapus Pengajuan Permanen</h3>
+                  <h3 className="text-sm font-semibold text-[#0F172A]">Hapus Pengajuan Permanen</h3>
                   <p className="text-[11px] text-red-700 font-medium">
                     Aksi ini otomatis menghapus data di Aplikasi, Database &amp; Spreadsheet
                   </p>
@@ -2111,7 +2128,7 @@ export function App() {
                 type="button"
                 disabled={isDeletingRequest}
                 onClick={() => setDeleteTargetRequest(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg disabled:opacity-50"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-xl disabled:opacity-50"
                 aria-label="Tutup"
               >
                 <X className="w-4 h-4" />
@@ -2119,37 +2136,37 @@ export function App() {
             </div>
 
             <div className="p-5 space-y-3.5 text-xs">
-              <p className="text-slate-600 leading-relaxed">
+              <p className="text-[#475569] leading-relaxed">
                 Anda yakin ingin menghapus pengajuan izin/cuti berikut? Data persetujuan, arsip, dan notifikasi terkait juga akan dihapus secara permanen.
               </p>
 
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-[#E2E8F0] space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Nomor Surat</span>
-                  <span className="font-mono font-semibold text-slate-900">
+                  <span className="text-[#475569]">Nomor Surat</span>
+                  <span className="font-mono font-semibold text-[#0F172A]">
                     {deleteTargetRequest.nomorPermohonan}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Nama Pegawai</span>
-                  <span className="font-semibold text-slate-900 text-right">
+                  <span className="text-[#475569]">Nama Pegawai</span>
+                  <span className="font-semibold text-[#0F172A] text-right">
                     {deleteTargetRequest.namaPegawai}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Keperluan</span>
+                  <span className="text-[#475569]">Keperluan</span>
                   <span className="text-slate-800 text-right">
                     {deleteTargetRequest.jenisPermohonan} — {deleteTargetRequest.kategoriKeperluan}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Tanggal</span>
+                  <span className="text-[#475569]">Tanggal</span>
                   <span className="font-mono text-slate-800">
                     {deleteTargetRequest.tanggalMulai} s/d {deleteTargetRequest.tanggalSelesai}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Status</span>
+                  <span className="text-[#475569]">Status</span>
                   <span className="font-semibold text-slate-800">
                     {deleteTargetRequest.statusPermohonan}
                   </span>
@@ -2161,7 +2178,7 @@ export function App() {
                   type="button"
                   disabled={isDeletingRequest}
                   onClick={() => setDeleteTargetRequest(null)}
-                  className="px-3.5 py-2 font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg disabled:opacity-50"
+                  className="px-3.5 py-2 font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl disabled:opacity-50"
                 >
                   Batal
                 </button>
@@ -2169,7 +2186,7 @@ export function App() {
                   type="button"
                   disabled={isDeletingRequest}
                   onClick={() => void handleConfirmDeleteRequest()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl disabled:opacity-60 transition-colors"
                 >
                   {isDeletingRequest ? (
                     <>

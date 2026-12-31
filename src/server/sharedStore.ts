@@ -1,8 +1,8 @@
 import fs from 'fs';
 
 const SHARED_STORE_FILE = '/tmp/alandalus_shared_store_v1.json';
-const CACHE_TTL_MS = 60_000;
-const GAS_FETCH_TIMEOUT_MS = 15_000;
+const CACHE_TTL_MS = 120_000;
+const GAS_FETCH_TIMEOUT_MS = 10_000;
 
 export const DEFAULT_GAS_WEB_APP_URL =
   'https://script.google.com/macros/s/AKfycbzL3bshuwagfk7r5NCEjgC4xXHQwW6bqCQjWl13VAcEVF8tPiqyuzx6N7ooz5ClJQvk7w/exec';
@@ -386,14 +386,82 @@ function loadLocalTmpStore(): Record<string, any> | null {
   return null;
 }
 
+let diskWriteInFlight = false;
+let pendingDiskPayload: string | null = null;
+
+function flushDiskWriteQueue(): void {
+  if (diskWriteInFlight || pendingDiskPayload === null) return;
+  const payload = pendingDiskPayload;
+  pendingDiskPayload = null;
+  diskWriteInFlight = true;
+  fs.promises
+    .writeFile(SHARED_STORE_FILE, payload, 'utf-8')
+    .catch(() => {
+      // ignore tmp write failure
+    })
+    .finally(() => {
+      diskWriteInFlight = false;
+      if (pendingDiskPayload !== null) {
+        flushDiskWriteQueue();
+      }
+    });
+}
+
 function saveLocalTmpStore(store: Record<string, any>): void {
   const cleaned = stripLegacyDummyAccounts(store);
   memoryStore = cleaned;
   try {
-    fs.writeFileSync(SHARED_STORE_FILE, JSON.stringify(cleaned), 'utf-8');
+    pendingDiskPayload = JSON.stringify(cleaned);
+    flushDiskWriteQueue();
   } catch {
-    // ignore tmp write failure
+    // ignore serialization failure
   }
+}
+
+function normRelIdServer(val: unknown): string {
+  const clean = String(val ?? '').trim();
+  return clean && clean !== 'undefined' && clean !== 'null' ? clean : '-';
+}
+
+function syncUsersFromEmployeesServer(
+  employeesRaw: any[],
+  usersRaw: any[]
+): any[] {
+  const employees = Array.isArray(employeesRaw) ? employeesRaw : [];
+  const users = Array.isArray(usersRaw) ? [...usersRaw] : [];
+  if (employees.length === 0 || users.length === 0) return users;
+
+  return users.map((u) => {
+    if (!u || typeof u !== 'object') return u;
+    const uEmpId = String(u.idPegawai || '').trim();
+    const uNameLower = String(u.namaPengguna || '').trim().toLowerCase();
+    const uEmailLower = String(u.email || '').trim().toLowerCase();
+
+    const emp = employees.find((e) => {
+      if (!e || typeof e !== 'object') return false;
+      const eId = String(e.idPegawai || e.nip || '').trim();
+      const eNip = String(e.nip || '').trim();
+      const eNameLower = String(e.namaLengkap || '').trim().toLowerCase();
+      const eEmailLower = String(e.email || '').trim().toLowerCase();
+      return (
+        (uEmpId && (uEmpId === eId || uEmpId === eNip)) ||
+        (uNameLower && eNameLower && uNameLower === eNameLower) ||
+        (uEmailLower && eEmailLower && uEmailLower === eEmailLower)
+      );
+    });
+    if (!emp) return u;
+
+    return {
+      ...u,
+      idPegawai: emp.idPegawai || u.idPegawai,
+      namaPengguna: emp.namaLengkap || u.namaPengguna,
+      email: String(emp.email || '').trim() || u.email,
+      unit: String(emp.unit || '').trim() || u.unit || '-',
+      idAtasan: normRelIdServer(emp.idAtasanLangsung),
+      idMudir: normRelIdServer(emp.idMudirUnit),
+      statusAkun: emp.statusAktif || u.statusAkun || 'Aktif',
+    };
+  });
 }
 
 /**
@@ -466,7 +534,12 @@ async function pullFreshFromGasOnServer(
           MASTER_PEGAWAI: Array.isArray(data.MASTER_PEGAWAI)
             ? data.MASTER_PEGAWAI
             : existing?.MASTER_PEGAWAI || [],
-          USERS: Array.isArray(data.USERS) ? data.USERS : existing?.USERS || [],
+          USERS: syncUsersFromEmployeesServer(
+            Array.isArray(data.MASTER_PEGAWAI)
+              ? data.MASTER_PEGAWAI
+              : existing?.MASTER_PEGAWAI || [],
+            Array.isArray(data.USERS) ? data.USERS : existing?.USERS || []
+          ),
           PERMOHONAN: mergedRequests,
           PERSETUJUAN: mergedApprovals,
           ARSIP_DOKUMEN: mergedArchives,
@@ -721,7 +794,7 @@ export async function saveStoreToBackend(
           incoming.status?.gasWebAppUrl || existing.status?.gasWebAppUrl || envGas || '',
       },
       MASTER_PEGAWAI: mergedEmployees,
-      USERS: mergedUsers,
+      USERS: syncUsersFromEmployeesServer(mergedEmployees, mergedUsers),
       PERMOHONAN: mergedRequests,
       PERSETUJUAN: mergedApprovals,
       ARSIP_DOKUMEN: mergedArchives,

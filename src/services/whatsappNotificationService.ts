@@ -320,7 +320,7 @@ export const triggerWhatsAppAutomation = async (
       request.nomorPermohonan,
       `${summaryText} [${records.map((r) => `${r.provider}: ${r.status}`).join('; ')}]`
     );
-    saveDatabase(store);
+    saveDatabase(store, { skipCloudPush: true });
   }
 
   return {

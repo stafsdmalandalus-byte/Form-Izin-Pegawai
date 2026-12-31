@@ -12,7 +12,19 @@ export const GAS_BACKEND_MODULES: GasFileModule[] = [
     title: '1 File Lengkap Penghubung Google Spreadsheet & Web App (Tinggal Copy-Paste)',
     description:
       'Cukup tempel 1 file ini saja di Extensions -> Apps Script pada Google Spreadsheet Anda, jalankan setupDatabase(), lalu Deploy sebagai Web App (Anyone).',
-    functionsIncluded: ['setupDatabase()', 'doGet()', 'doPost()', 'readAllSheets()', 'writeAllSheets()'],
+    functionsIncluded: [
+      'onOpen()',
+      'setupDatabase()',
+      'syncMasterPegawaiFromDataPegawai()',
+      'syncUsersFromMasterPegawaiOnly()',
+      'menuCheckDataPegawaiMapping()',
+      'setupAutoSyncTrigger()',
+      'onEdit()',
+      'doGet()',
+      'doPost()',
+      'readAllSheets()',
+      'writeAllSheets()',
+    ],
     code: `/**
  * ============================================================================
  * FILE TUNGGAL PENGHUBUNG GOOGLE SPREADSHEET <-> APLIKASI WEB (ALL-IN-ONE GAS)
@@ -34,7 +46,8 @@ var SHEET_SCHEMA = {
   'MASTER_PEGAWAI': [
     'ID Pegawai', 'NIP', 'Nama Lengkap', 'Jenis Kelamin', 'Bidang', 'Bagian',
     'Jabatan', 'Unit', 'Email', 'Nomor Telepon', 'ID Atasan Langsung',
-    'ID Mudir Unit', 'Status Kepegawaian', 'Status Aktif', 'Tanggal Dibuat', 'Tanggal Diperbarui'
+    'ID Mudir Unit', 'Status Kepegawaian', 'Status Aktif', 'Tanggal Dibuat', 'Tanggal Diperbarui',
+    'Tanggal Lahir (ddmmyyyy)'
   ],
   'USERS': [
     'User ID', 'ID Pegawai', 'Nama Pengguna', 'Email', 'Password (ddmmyyyy)',
@@ -127,9 +140,25 @@ function setupDatabase() {
 function doGet(e) {
   try {
     var ss = getTargetSpreadsheet();
+    var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : '';
+    var summary = null;
+    if (action === 'syncFromDataPegawai') {
+      summary = syncMasterPegawaiFromDataPegawai({
+        sourceSpreadsheetId: e.parameter.sourceId || '',
+        sourceSheetName: e.parameter.sheet || ''
+      });
+      if (!summary.ok) {
+        return ContentService.createTextOutput(JSON.stringify({
+          success: false,
+          error: summary.message,
+          summary: summary
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+    }
     var data = readAllSheets(ss);
     return ContentService.createTextOutput(JSON.stringify({
       success: true,
+      summary: summary,
       data: data
     })).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -146,6 +175,26 @@ function doPost(e) {
     lock.waitLock(15000);
     var body = JSON.parse(e.postData.contents);
     var ss = getTargetSpreadsheet();
+
+    if (body.action === 'syncFromDataPegawai') {
+      var syncRes = syncMasterPegawaiFromDataPegawai({
+        sourceSpreadsheetId: body.sourceSpreadsheetId || '',
+        sourceSheetName: body.sourceSheetName || ''
+      });
+      if (!syncRes.ok) {
+        return ContentService.createTextOutput(JSON.stringify({
+          success: false,
+          error: syncRes.message,
+          summary: syncRes
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+      return ContentService.createTextOutput(JSON.stringify({
+        success: true,
+        summary: syncRes,
+        data: readAllSheets(ss),
+        updatedAt: new Date().toISOString()
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
 
     if (body.action === 'uploadPdfArchive' && body.pdfBase64) {
       var targetFolderId = body.folderId || '1ejMB8Sdcpcq2NOHFgkoxTdbuYi5dbjEE';
@@ -182,6 +231,974 @@ function doPost(e) {
   }
 }
 
+function normRel_(val) {
+  var s = String(val === undefined || val === null ? '' : val).trim();
+  return s && s !== 'undefined' && s !== 'null' ? s : '-';
+}
+
+function normHeaderKey_(val) {
+  return String(val === undefined || val === null ? '' : val)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function findColIdx_(normHeaders, aliases, exactOnly) {
+  for (var a = 0; a < aliases.length; a++) {
+    var key = normHeaderKey_(aliases[a]);
+    for (var i = 0; i < normHeaders.length; i++) {
+      if (normHeaders[i] === key) return i;
+    }
+  }
+  if (exactOnly) return -1;
+  for (var b = 0; b < aliases.length; b++) {
+    var key2 = normHeaderKey_(aliases[b]);
+    if (key2.length < 3) continue;
+    for (var j = 0; j < normHeaders.length; j++) {
+      if (normHeaders[j].indexOf(key2) !== -1) return j;
+    }
+  }
+  return -1;
+}
+
+function extractSpreadsheetId_(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return '';
+  var m = s.match(/\\/d\\/([a-zA-Z0-9-_]+)/);
+  if (m && m[1]) return m[1];
+  return s;
+}
+
+function normBirthPass_(rawVal) {
+  if (!rawVal && rawVal !== 0) return '';
+  if (Object.prototype.toString.call(rawVal) === '[object Date]' && !isNaN(rawVal.getTime())) {
+    return Utilities.formatDate(rawVal, 'Asia/Jakarta', 'ddMMyyyy');
+  }
+  var s = String(rawVal).replace(/^'+/, '').trim();
+  if (!s) return '';
+  var dmy = s.match(/^(\\d{1,2})[\\/\\-](\\d{1,2})[\\/\\-](\\d{4})$/);
+  if (dmy) {
+    return ('0' + dmy[1]).slice(-2) + ('0' + dmy[2]).slice(-2) + dmy[3];
+  }
+  var ymd = s.match(/^(\\d{4})[\\/\\-](\\d{1,2})[\\/\\-](\\d{1,2})/);
+  if (ymd) {
+    return ('0' + ymd[3]).slice(-2) + ('0' + ymd[2]).slice(-2) + ymd[1];
+  }
+  var digits = s.replace(/\\D/g, '');
+  if (digits.length === 7) return '0' + digits;
+  if (digits.length === 8) return digits;
+  return digits;
+}
+
+function normActiveStatus_(raw) {
+  var s = String(raw || 'Aktif').trim().toLowerCase();
+  if (s === 'nonaktif' || s === 'non aktif' || s === 'tidak aktif' || s === 'inactive' || s === 'resign' || s === 'keluar' || s === 'off') {
+    return 'Nonaktif';
+  }
+  return 'Aktif';
+}
+
+function normGender_(raw) {
+  var s = String(raw || '').trim().toLowerCase();
+  if (s === 'p' || s.indexOf('perempuan') !== -1 || s.indexOf('wanita') !== -1 || s.indexOf('putri') !== -1 || s.indexOf('akhwat') !== -1 || s === 'female') {
+    return 'Perempuan';
+  }
+  return 'Laki-laki';
+}
+
+function isDataPegawaiTabName_(name) {
+  var k = normHeaderKey_(name);
+  if (!k || k === 'masterpegawai') return false;
+  var candidates = ['datapegawai', 'sumberdatapegawai', 'sumberpegawai', 'dbpegawai', 'pegawai', 'listpegawai', 'daftarpegawai'];
+  return candidates.indexOf(k) !== -1;
+}
+
+function findSourceDataPegawaiSheet_(targetSs, opts) {
+  var props = PropertiesService.getScriptProperties();
+  var rawSourceId = (opts && opts.sourceSpreadsheetId) || props.getProperty('SOURCE_DATA_PEGAWAI_SPREADSHEET_ID') || '';
+  var rawSheetName = (opts && opts.sourceSheetName) || props.getProperty('SOURCE_DATA_PEGAWAI_SHEET') || '';
+  var cleanSourceId = extractSpreadsheetId_(rawSourceId);
+  var sourceSs = targetSs;
+
+  if (cleanSourceId && cleanSourceId !== targetSs.getId()) {
+    sourceSs = SpreadsheetApp.openById(cleanSourceId);
+    if (opts && opts.sourceSpreadsheetId) {
+      props.setProperty('SOURCE_DATA_PEGAWAI_SPREADSHEET_ID', cleanSourceId);
+    }
+  }
+  if (opts && opts.sourceSheetName) {
+    props.setProperty('SOURCE_DATA_PEGAWAI_SHEET', String(opts.sourceSheetName).trim());
+  }
+
+  if (rawSheetName) {
+    var exact = sourceSs.getSheetByName(String(rawSheetName).trim());
+    if (exact) return exact;
+    var sheetsAll = sourceSs.getSheets();
+    var targetKey = normHeaderKey_(rawSheetName);
+    for (var i = 0; i < sheetsAll.length; i++) {
+      if (normHeaderKey_(sheetsAll[i].getName()) === targetKey) return sheetsAll[i];
+    }
+    return null;
+  }
+
+  var allSheets = sourceSs.getSheets();
+  for (var j = 0; j < allSheets.length; j++) {
+    if (isDataPegawaiTabName_(allSheets[j].getName())) return allSheets[j];
+  }
+  for (var m = 0; m < allSheets.length; m++) {
+    var nm = normHeaderKey_(allSheets[m].getName());
+    if (nm !== 'masterpegawai' && nm.indexOf('pegawai') !== -1) return allSheets[m];
+  }
+  return null;
+}
+
+/**
+ * Menghitung otomatis ID Atasan Langsung & ID Mudir Unit berdasarkan jabatan di setiap Unit & Bidang:
+ * - ID Mudir Unit       : ID Pegawai dari jabatan "Mudir" / "Mudir Pesantren" (bukan Mudir Aam) pada Unit masing-masing.
+ *                         Untuk unit tanpa Mudir Pesantren (Kantor Pusat, Ekonomi, Infrastruktur, PKBM) => '-'.
+ * - ID Atasan Langsung  : ID Pegawai dari jabatan "Kepala Divisi" / "Kabid" / "Kepala Bidang" di Unit & Bidang masing-masing.
+ *                         - Jika ada beberapa tingkat (mis. Kepala Divisi Ekonomi & Kabid. Pergudangan di Ekonomi),
+ *                           Kepala Divisi menjadi pimpinan tertinggi, lalu Kabid. di bawahnya menginduk ke Kepala Divisi.
+ *                         - Jika pegawai adalah Kabid/Kepala Divisi puncak di unit yang punya Mudir Pesantren => atasannya Mudir Unit.
+ *                         - Jika Mudir Unit atau Kepala Divisi/Kabid puncak di unit tanpa Mudir Pesantren => atasannya Mudir Aam.
+ */
+function resolveOrgHierarchyIds_(employees) {
+  var clean_ = function(v) {
+    return String(v || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+  };
+  var isActive_ = function(e) {
+    return clean_(e.statusAktif) !== 'nonaktif';
+  };
+  var isMudirAamJab_ = function(jabL) {
+    return /mudir\\s+aam/.test(jabL);
+  };
+  var isUnitMudirJab_ = function(jabL) {
+    return /\\bmudir\\b/.test(jabL) && !isMudirAamJab_(jabL);
+  };
+  var isHeadRank_ = function(jabL) {
+    if (!jabL) return 0;
+    // Jangan anggap kepala lab/perpustakaan/kasi/koordinator/staf/driver sebagai Kabid
+    if (/kepala\\s+lab|kepala\\s+perpustakaan|\\bkasi\\b|\\bkoordinator\\b|\\bdriver\\b|\\bstaf\\b|\\bsaf\\b|\\badmin|bendahara\\s+pesantren|sekretaris\\s+pesantren/.test(jabL)) {
+      return 0;
+    }
+    if (/kepala\\s+divisi/.test(jabL)) return 1;
+    if (/\\bkabid\\b|kepala\\s+bidang/.test(jabL)) return 2;
+    return 0;
+  };
+  var isDirectToMudirOld_ = function(rawId) {
+    var s = String(rawId || '').trim().toUpperCase();
+    return s.indexOf('MDR-') === 0;
+  };
+
+  // 1. Cari Mudir Aam
+  var mudirAam = null;
+  for (var i = 0; i < employees.length; i++) {
+    var ea = employees[i];
+    if (isMudirAamJab_(clean_(ea.jabatan))) {
+      if (!mudirAam || (!isActive_(mudirAam) && isActive_(ea))) {
+        mudirAam = ea;
+      }
+    }
+  }
+
+  // 2. Peta Mudir Unit per Unit
+  var mudirByUnit = {};
+  for (var j = 0; j < employees.length; j++) {
+    var em = employees[j];
+    var uKey = clean_(em.unit);
+    if (!uKey || uKey === '-') continue;
+    if (isUnitMudirJab_(clean_(em.jabatan))) {
+      var prevM = mudirByUnit[uKey];
+      if (!prevM || (!isActive_(prevM) && isActive_(em))) {
+        mudirByUnit[uKey] = em;
+      }
+    }
+  }
+
+  // 3. Peta Kepala Bidang / Divisi per (Unit || Bidang) dan per Unit
+  //    Prioritas: status Aktif > rank lebih tinggi (Kepala Divisi=1 di atas Kabid=2) > sebelumnya sudah langsung di bawah Mudir (MDR-xxx / idPegawai Mudir)
+  var headByUnitBidang = {};
+  var headByUnit = {};
+  var headRankByUnitBidang = {};
+  var bendaharaYayasan = null;
+
+  var shouldReplaceHead_ = function(prev, prevRank, cand, candRank, unitMudir) {
+    if (!prev) return true;
+    var pAct = isActive_(prev);
+    var cAct = isActive_(cand);
+    if (pAct !== cAct) return cAct;
+    if (candRank !== prevRank) return candRank < prevRank;
+    var mudirId = unitMudir ? String(unitMudir.idPegawai || '').trim() : '';
+    var prevDirect = isDirectToMudirOld_(prev.idAtasanLangsung) || (mudirId && String(prev.idAtasanLangsung || '').trim() === mudirId);
+    var candDirect = isDirectToMudirOld_(cand.idAtasanLangsung) || (mudirId && String(cand.idAtasanLangsung || '').trim() === mudirId);
+    if (prevDirect !== candDirect) return candDirect;
+    return false;
+  };
+
+  for (var k = 0; k < employees.length; k++) {
+    var eh = employees[k];
+    var jL = clean_(eh.jabatan);
+    if (/bendahara\\s+yayasan/.test(jL) && (!bendaharaYayasan || (!isActive_(bendaharaYayasan) && isActive_(eh)))) {
+      bendaharaYayasan = eh;
+    }
+    var rank = isHeadRank_(jL);
+    if (rank === 0) continue;
+    var uK = clean_(eh.unit);
+    var bK = clean_(eh.bidang);
+    if (!uK || uK === '-') continue;
+    var ubK = uK + '||' + bK;
+    var uMud = mudirByUnit[uK] || null;
+    if (shouldReplaceHead_(headByUnitBidang[ubK], headRankByUnitBidang[ubK] || 99, eh, rank, uMud)) {
+      headByUnitBidang[ubK] = eh;
+      headRankByUnitBidang[ubK] = rank;
+    }
+    if (!headByUnit[uK] || rank < isHeadRank_(clean_(headByUnit[uK].jabatan)) || (!isActive_(headByUnit[uK]) && isActive_(eh))) {
+      headByUnit[uK] = eh;
+    }
+  }
+
+  // 4. Tetapkan idAtasanLangsung & idMudirUnit ke setiap pegawai
+  var changedAtasan = 0;
+  var changedMudir = 0;
+  for (var m = 0; m < employees.length; m++) {
+    var e = employees[m];
+    var eJab = clean_(e.jabatan);
+    var eUnit = clean_(e.unit);
+    var eBid = clean_(e.bidang);
+    var eId = String(e.idPegawai || '').trim();
+    var oldAtasan = normRel_(e.idAtasanLangsung);
+    var oldMudir = normRel_(e.idMudirUnit);
+
+    var uMudir = (eUnit && eUnit !== '-') ? (mudirByUnit[eUnit] || null) : null;
+    var eIsMudirAam = isMudirAamJab_(eJab);
+    var eIsUnitMudir = isUnitMudirJab_(eJab);
+    var eRank = isHeadRank_(eJab);
+    var ubKey = eUnit + '||' + eBid;
+    var ubHead = (eUnit && eUnit !== '-') ? (headByUnitBidang[ubKey] || null) : null;
+    var uTopHead = (eUnit && eUnit !== '-') ? (headByUnit[eUnit] || null) : null;
+    var mudirAamId = mudirAam ? String(mudirAam.idPegawai || '').trim() : '-';
+
+    var newMudir = '-';
+    if (!eIsMudirAam && !eIsUnitMudir && uMudir && uMudir.idPegawai !== eId) {
+      newMudir = String(uMudir.idPegawai || '').trim() || '-';
+    }
+
+    var newAtasan = oldAtasan;
+    if (!eUnit || eUnit === '-') {
+      newAtasan = oldAtasan;
+    } else if (eIsMudirAam) {
+      newAtasan = '-';
+    } else if (eIsUnitMudir) {
+      newAtasan = mudirAamId !== '-' && mudirAamId !== eId ? mudirAamId : '-';
+    } else if (ubHead && String(ubHead.idPegawai || '').trim() !== eId) {
+      // Staf maupun Kabid lapis ke-2 (mis. Kabid di bawah Kepala Divisi) menginduk ke kepala Unit+Bidang
+      newAtasan = String(ubHead.idPegawai || '').trim();
+    } else if (eRank > 0) {
+      // Pimpinan puncak di Unit+Bidang ini
+      newAtasan = uMudir ? String(uMudir.idPegawai || '').trim() : mudirAamId;
+    } else if (eBid === 'akunting' && bendaharaYayasan && String(bendaharaYayasan.idPegawai || '').trim() !== eId) {
+      newAtasan = String(bendaharaYayasan.idPegawai || '').trim();
+    } else if (/sekretaris\\s+pesantren|bendahara\\s+pesantren|humas|staf\\s+bendahara/.test(eJab) && uMudir) {
+      newAtasan = String(uMudir.idPegawai || '').trim();
+    } else if (uMudir) {
+      newAtasan = String(uMudir.idPegawai || '').trim();
+    } else if (uTopHead && String(uTopHead.idPegawai || '').trim() !== eId && eUnit !== 'kantor pusat') {
+      newAtasan = String(uTopHead.idPegawai || '').trim();
+    } else if (mudirAamId !== '-' && mudirAamId !== eId) {
+      newAtasan = mudirAamId;
+    }
+
+    if (newAtasan !== oldAtasan) changedAtasan++;
+    if (newMudir !== oldMudir) changedMudir++;
+    e.idAtasanLangsung = newAtasan || '-';
+    e.idMudirUnit = newMudir || '-';
+  }
+
+  return {
+    changedAtasan: changedAtasan,
+    changedMudir: changedMudir,
+    mudirAam: mudirAam,
+    mudirByUnit: mudirByUnit,
+    headByUnitBidang: headByUnitBidang
+  };
+}
+
+/**
+ * Merapikan MASTER_PEGAWAI secara otomatis dari tab DATA PEGAWAI (yang terus diupdate real-time),
+ * menghitung otomatis ID Atasan Langsung (Kepala Bidang/Divisi per Unit+Bidang) & ID Mudir Unit (Mudir per Unit),
+ * lalu otomatis menyelaraskan tab USERS (terutama ID Atasan, ID Mudir, Unit, Email, Status) tanpa menghapus Role/Password kustom.
+ */
+function syncMasterPegawaiFromDataPegawai(options) {
+  var ss = getTargetSpreadsheet();
+  var sourceSheet = findSourceDataPegawaiSheet_(ss, options || {});
+  if (!sourceSheet) {
+    return {
+      ok: false,
+      message: 'Tab sumber "DATA PEGAWAI" tidak ditemukan. Pastikan ada tab bernama DATA PEGAWAI di Spreadsheet ini atau isi nama tab / URL Spreadsheet sumber.'
+    };
+  }
+
+  var lastRow = sourceSheet.getLastRow();
+  var lastCol = sourceSheet.getLastColumn();
+  if (lastRow <= 1 || lastCol === 0) {
+    return {
+      ok: false,
+      message: 'Tab "' + sourceSheet.getName() + '" masih kosong atau hanya berisi header.'
+    };
+  }
+
+  var rawGrid = sourceSheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  var rawDates = sourceSheet.getRange(1, 1, lastRow, lastCol).getValues();
+  var normHeaders = rawGrid[0].map(normHeaderKey_);
+
+  var cId = findColIdx_(normHeaders, ['id pegawai', 'idpegawai', 'id', 'kode pegawai']);
+  var cNip = findColIdx_(normHeaders, ['nip', 'niy', 'nip / niy', 'nipniy', 'nomor induk', 'nik']);
+  var cNama = findColIdx_(normHeaders, ['nama lengkap', 'nama pegawai', 'nama', 'namalengkap']);
+  var cJk = findColIdx_(normHeaders, ['jenis kelamin', 'jk', 'gender', 'lp', 'kelamin']);
+  var cBidang = findColIdx_(normHeaders, ['bidang', 'divisi', 'departemen']);
+  var cBagian = findColIdx_(normHeaders, ['bagian', 'sub bidang', 'sub bagian', 'subdivisi']);
+  var cJabatan = findColIdx_(normHeaders, ['jabatan', 'posisi', 'tugas']);
+  var cUnit = findColIdx_(normHeaders, ['unit', 'unit kerja', 'unit tugas', 'penempatan'], true);
+  var cEmail = findColIdx_(normHeaders, ['email', 'e-mail', 'gmail', 'alamat email']);
+  var cTelp = findColIdx_(normHeaders, ['nomor telepon', 'no telepon', 'no hp', 'no wa', 'whatsapp', 'telepon', 'hp', 'wa']);
+  // KETAT: hanya baca kolom ID Atasan / ID Mudir (bukan kolom teks jabatan "Atasan Langsung") agar kode KBD-xxx / MDR-xxx tidak pernah tertimpa!
+  var cAtasan = findColIdx_(normHeaders, ['id atasan langsung', 'id atasan'], true);
+  var cMudir = findColIdx_(normHeaders, ['id mudir unit', 'id mudir'], true);
+  var cStatusPeg = findColIdx_(normHeaders, ['status kepegawaian', 'status pegawai', 'jenis kepegawaian']);
+  var cStatusAktif = findColIdx_(normHeaders, ['status aktif', 'status', 'keaktifan']);
+  var cTglLahir = findColIdx_(normHeaders, ['tanggal lahir', 'tgl lahir', 'tanggal lahir (ddmmyyyy)', 'password', 'password (ddmmyyyy)', 'ttl']);
+
+  if (cNama === -1) {
+    return {
+      ok: false,
+      message: 'Kolom "Nama Lengkap" / "Nama Pegawai" tidak ditemukan di baris header tab "' + sourceSheet.getName() + '".'
+    };
+  }
+
+  var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
+  var today = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
+
+  var masterSheet = ss.getSheetByName('MASTER_PEGAWAI') || ss.insertSheet('MASTER_PEGAWAI');
+  var existingMaster = sheetRowsToObjects(masterSheet, function(r) {
+    return {
+      idPegawai: String(r[0] || r[1] || '').trim(),
+      nip: String(r[1] || '').replace(/^'+/, '').trim(),
+      namaLengkap: String(r[2] || '').trim(),
+      jenisKelamin: String(r[3] || 'Laki-laki').trim(),
+      bidang: String(r[4] || '-').trim(),
+      bagian: String(r[5] || '-').trim(),
+      jabatan: String(r[6] || '-').trim(),
+      unit: String(r[7] || '-').trim(),
+      email: String(r[8] || '').trim(),
+      nomorTelepon: String(r[9] || '-').replace(/^'+/, '').trim(),
+      idAtasanLangsung: normRel_(r[10]),
+      idMudirUnit: normRel_(r[11]),
+      statusKepegawaian: String(r[12] || 'Pegawai Tetap').trim(),
+      statusAktif: normActiveStatus_(r[13]),
+      tanggalDibuat: String(r[14] || today).trim(),
+      tanggalDiperbarui: String(r[15] || today).trim(),
+      tanggalLahir: normBirthPass_(r[16] || '')
+    };
+  });
+
+  var getVal = function(row, idx) {
+    if (idx === -1 || idx >= row.length) return '';
+    return String(row[idx] || '').replace(/^'+/, '').trim();
+  };
+
+  // Petakan nama pegawai -> ID Pegawai agar kolom ID Atasan/Mudir yang berisi Nama tetap terkonversi otomatis menjadi ID
+  var nameToIdMap = {};
+  for (var x = 1; x < rawGrid.length; x++) {
+    var nmX = getVal(rawGrid[x], cNama).toLowerCase();
+    var idX = getVal(rawGrid[x], cId) || getVal(rawGrid[x], cNip);
+    if (nmX && idX) nameToIdMap[nmX] = idX;
+  }
+  for (var ex = 0; ex < existingMaster.length; ex++) {
+    var em = existingMaster[ex];
+    if (em.namaLengkap && em.idPegawai && !nameToIdMap[em.namaLengkap.toLowerCase()]) {
+      nameToIdMap[em.namaLengkap.toLowerCase()] = em.idPegawai;
+    }
+  }
+  var isCodeId_ = function(v) {
+    var s = String(v || '').trim();
+    return /^[A-Za-z]{2,6}-\\d+$/.test(s) || /^\\d{4,}$/.test(s);
+  };
+  var resolveRelId = function(rawVal, fallbackVal) {
+    var clean = normRel_(rawVal);
+    var safeFallback = fallbackVal && normRel_(fallbackVal) !== '-' ? normRel_(fallbackVal) : '-';
+    if (clean === '-') return safeFallback;
+    if (isCodeId_(clean)) return clean;
+    var asNameId = nameToIdMap[clean.toLowerCase()];
+    if (asNameId) return asNameId;
+    // Jangan pernah menimpa kode ID yang sudah ada dengan teks jabatan biasa
+    if (safeFallback !== '-') return safeFallback;
+    return clean;
+  };
+
+  var findExistingEmp = function(idPeg, nip, nama, email) {
+    var idL = String(idPeg || '').toLowerCase();
+    var nipL = String(nip || '').toLowerCase();
+    var namaL = String(nama || '').toLowerCase();
+    var emailL = String(email || '').toLowerCase();
+    for (var i = 0; i < existingMaster.length; i++) {
+      var e = existingMaster[i];
+      if ((idL && e.idPegawai.toLowerCase() === idL) ||
+          (nipL && e.nip.toLowerCase() === nipL) ||
+          (emailL && e.email && e.email.toLowerCase() === emailL) ||
+          (namaL && e.namaLengkap.toLowerCase() === namaL)) {
+        return e;
+      }
+    }
+    return null;
+  };
+
+  var seenKeys = {};
+  var mergedEmployees = [];
+  var addedEmployees = 0;
+  var updatedEmployees = 0;
+  var skippedRows = 0;
+
+  for (var rIdx = 1; rIdx < rawGrid.length; rIdx++) {
+    var row = rawGrid[rIdx];
+    var nama = getVal(row, cNama);
+    if (!nama) {
+      skippedRows++;
+      continue;
+    }
+    var rawId = getVal(row, cId);
+    var rawNip = getVal(row, cNip);
+    var rawEmail = getVal(row, cEmail);
+    var namaLowerCheck = nama.toLowerCase();
+    if (
+      rawId === '9999999999' ||
+      rawNip === '9999999999' ||
+      namaLowerCheck.indexOf('system inforamsi') !== -1 ||
+      namaLowerCheck.indexOf('system informasi') !== -1
+    ) {
+      skippedRows++;
+      continue;
+    }
+    var prev = findExistingEmp(rawId, rawNip, nama, rawEmail);
+
+    var idPegawai = rawId || rawNip || (prev ? prev.idPegawai : 'PEG-' + ('000' + (mergedEmployees.length + 1)).slice(-3));
+    var nip = rawNip || rawId || (prev ? prev.nip : idPegawai);
+    var dedupKey = String(idPegawai || nip || nama).toLowerCase();
+    if (seenKeys[dedupKey]) {
+      skippedRows++;
+      continue;
+    }
+    seenKeys[dedupKey] = true;
+
+    var rawBirth = cTglLahir !== -1 ? normBirthPass_(rawDates[rIdx][cTglLahir] || row[cTglLahir]) : '';
+    var finalBirth = rawBirth || (prev ? prev.tanggalLahir : '') || '01011995';
+
+    var merged = {
+      idPegawai: idPegawai,
+      nip: nip,
+      namaLengkap: nama,
+      jenisKelamin: cJk !== -1 ? normGender_(getVal(row, cJk)) : (prev ? prev.jenisKelamin : 'Laki-laki'),
+      bidang: getVal(row, cBidang) || (prev ? prev.bidang : '-'),
+      bagian: getVal(row, cBagian) || (prev ? prev.bagian : '-'),
+      jabatan: getVal(row, cJabatan) || (prev ? prev.jabatan : 'Pegawai'),
+      unit: getVal(row, cUnit) || (prev ? prev.unit : '-'),
+      email: rawEmail || (prev ? prev.email : ''),
+      nomorTelepon: getVal(row, cTelp) || (prev ? prev.nomorTelepon : '-'),
+      idAtasanLangsung: resolveRelId(getVal(row, cAtasan), prev ? prev.idAtasanLangsung : '-'),
+      idMudirUnit: resolveRelId(getVal(row, cMudir), prev ? prev.idMudirUnit : '-'),
+      statusKepegawaian: getVal(row, cStatusPeg) || (prev ? prev.statusKepegawaian : 'Pegawai Tetap'),
+      statusAktif: cStatusAktif !== -1 ? normActiveStatus_(getVal(row, cStatusAktif)) : (prev ? prev.statusAktif : 'Aktif'),
+      tanggalDibuat: prev ? (prev.tanggalDibuat || today) : today,
+      tanggalDiperbarui: today,
+      tanggalLahir: finalBirth
+    };
+
+    if (prev) updatedEmployees++;
+    else addedEmployees++;
+    mergedEmployees.push(merged);
+  }
+
+  // Hitung otomatis ID Atasan Langsung (Kabid/Kepala Divisi per Unit+Bidang) & ID Mudir Unit (Mudir per Unit)
+  var hierarchyRes = resolveOrgHierarchyIds_(mergedEmployees);
+
+  // Tulis ulang MASTER_PEGAWAI yang sudah rapi
+  overwriteSheetRows(ss, 'MASTER_PEGAWAI', mergedEmployees.map(function(e) {
+    return [
+      e.idPegawai, "'" + e.nip, e.namaLengkap, e.jenisKelamin, e.bidang, e.bagian,
+      e.jabatan, e.unit, e.email, "'" + e.nomorTelepon, e.idAtasanLangsung,
+      e.idMudirUnit, e.statusKepegawaian, e.statusAktif, e.tanggalDibuat, e.tanggalDiperbarui,
+      "'" + (e.tanggalLahir || '')
+    ];
+  }));
+
+  // Selaraskan otomatis tab USERS (terutama ID Atasan, ID Mudir, Unit, Email, Status) tanpa menghapus Role/Password lama
+  var userSheet = ss.getSheetByName('USERS') || ss.insertSheet('USERS');
+  var roles = ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'];
+  var existingUsers = sheetRowsToObjects(userSheet, function(r) {
+    var isCol4Role = roles.indexOf(String(r[4] || '').toUpperCase().trim()) !== -1;
+    var hasPassCol = !isCol4Role;
+    return {
+      userId: String(r[0] || '').trim(),
+      idPegawai: String(r[1] || '').trim(),
+      namaPengguna: String(r[2] || '').trim(),
+      email: String(r[3] || '').trim(),
+      passwordPlain: String(hasPassCol ? r[4] : (r[11] || '')).replace(/^'+/, '').trim(),
+      role: String(hasPassCol ? r[5] : r[4]).trim() || 'PEGAWAI',
+      unit: String(hasPassCol ? r[6] : r[5]).trim() || '-',
+      idAtasan: normRel_(hasPassCol ? r[7] : r[6]),
+      idMudir: normRel_(hasPassCol ? r[8] : r[7]),
+      statusAkun: normActiveStatus_(hasPassCol ? r[9] : r[8]),
+      tanggalDibuat: String(hasPassCol ? r[10] : r[9]).trim() || now,
+      terakhirLogin: String(hasPassCol ? r[11] : r[10]).trim() || '-'
+    };
+  });
+
+  var maxUsrNum = 0;
+  existingUsers.forEach(function(u) {
+    var m = String(u.userId || '').match(/(\\d+)$/);
+    if (m) maxUsrNum = Math.max(maxUsrNum, parseInt(m[1], 10));
+  });
+
+  var nextUsers = [];
+  var addedUsers = 0;
+  var updatedUsers = 0;
+  var detectRoleFromJabatan = function(jab) {
+    var jl = String(jab || '').toLowerCase();
+    if (jl.indexOf('mudir') !== -1) return 'MUDIR UNIT';
+    if (jl.indexOf('kepala') !== -1 || jl.indexOf('kabag') !== -1 || jl.indexOf('kabid') !== -1 || jl.indexOf('koordinator') !== -1) return 'ATASAN LANGSUNG';
+    if (jl.indexOf('sdm') !== -1) return 'ADMIN SDM';
+    return 'PEGAWAI';
+  };
+
+  mergedEmployees.forEach(function(e) {
+    var matched = null;
+    for (var i = 0; i < existingUsers.length; i++) {
+      var u = existingUsers[i];
+      if ((e.idPegawai && u.idPegawai === e.idPegawai) ||
+          (e.nip && u.idPegawai === e.nip) ||
+          (e.namaLengkap && u.namaPengguna.toLowerCase() === e.namaLengkap.toLowerCase()) ||
+          (e.email && u.email && u.email.toLowerCase() === e.email.toLowerCase())) {
+        matched = u;
+        break;
+      }
+    }
+    if (matched) {
+      updatedUsers++;
+      var keepPass = matched.passwordPlain || e.tanggalLahir || '10112026';
+      nextUsers.push([
+        matched.userId,
+        e.idPegawai,
+        e.namaLengkap,
+        e.email || matched.email,
+        "'" + keepPass,
+        matched.role || detectRoleFromJabatan(e.jabatan),
+        e.unit || matched.unit || '-',
+        normRel_(e.idAtasanLangsung),
+        normRel_(e.idMudirUnit),
+        e.statusAktif,
+        matched.tanggalDibuat || now,
+        matched.terakhirLogin || '-'
+      ]);
+    } else {
+      maxUsrNum++;
+      addedUsers++;
+      nextUsers.push([
+        'USR-' + ('000' + maxUsrNum).slice(-3),
+        e.idPegawai,
+        e.namaLengkap,
+        e.email || (e.nip + '@alandalus.sch.id'),
+        "'" + (e.tanggalLahir || '01011995'),
+        detectRoleFromJabatan(e.jabatan),
+        e.unit || '-',
+        normRel_(e.idAtasanLangsung),
+        normRel_(e.idMudirUnit),
+        e.statusAktif,
+        now,
+        '-'
+      ]);
+    }
+  });
+
+  overwriteSheetRows(ss, 'USERS', nextUsers);
+
+  return {
+    ok: true,
+    sourceSheetName: sourceSheet.getName(),
+    totalRows: mergedEmployees.length,
+    addedEmployees: addedEmployees,
+    updatedEmployees: updatedEmployees,
+    skippedRows: skippedRows,
+    changedAtasan: hierarchyRes.changedAtasan,
+    changedMudir: hierarchyRes.changedMudir,
+    addedUsers: addedUsers,
+    updatedUsers: updatedUsers,
+    updatedAt: now,
+    message: 'Berhasil merapikan MASTER_PEGAWAI (' + mergedEmployees.length + ' pegawai) dari "' + sourceSheet.getName() + '", menghitung otomatis ID Atasan (Kabid/Kepala Divisi) & ID Mudir per Unit (' + hierarchyRes.changedAtasan + ' atasan & ' + hierarchyRes.changedMudir + ' mudir diperbarui), serta menyelaraskan USERS.'
+  };
+}
+
+// Menu khusus otomatis muncul di bar atas Google Sheets saat Spreadsheet dibuka
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('Al-Andalus SDM')
+      .addItem('Rapikan MASTER_PEGAWAI dari Data Pegawai', 'menuSyncMasterPegawaiFromDataPegawai')
+      .addItem('Hitung ID Atasan (Kabid) & Mudir per Unit', 'menuRecalculateAtasanMudir')
+      .addItem('Selaraskan USERS dari MASTER_PEGAWAI', 'menuSyncUsersFromMasterPegawai')
+      .addSeparator()
+      .addItem('Cek Pemetaan Kolom Data Pegawai', 'menuCheckDataPegawaiMapping')
+      .addItem('Aktifkan Sync Otomatis (Tiap 15 Menit)', 'menuSetupAutoSyncTrigger')
+      .addToUi();
+  } catch (err) {}
+}
+
+function menuSyncMasterPegawaiFromDataPegawai() {
+  var ui = SpreadsheetApp.getUi();
+  var res = syncMasterPegawaiFromDataPegawai();
+  if (res.ok) {
+    ui.alert(
+      'Perapihan Selesai',
+      res.message +
+        '\\n\\nRingkasan:\\n- Total pegawai: ' + res.totalRows +
+        '\\n- Pegawai baru: ' + res.addedEmployees +
+        '\\n- Diperbarui: ' + res.updatedEmployees +
+        '\\n- Dilewati (kosong/duplikat/dummy): ' + res.skippedRows +
+        '\\n- USERS baru: ' + res.addedUsers + ' | diperbarui: ' + res.updatedUsers,
+      ui.ButtonSet.OK
+    );
+  } else {
+    ui.alert('Perapihan Gagal', res.message, ui.ButtonSet.OK);
+  }
+}
+
+function syncUsersFromMasterPegawaiOnly() {
+  var ss = getTargetSpreadsheet();
+  var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
+  var masterSheet = ss.getSheetByName('MASTER_PEGAWAI');
+  if (!masterSheet || masterSheet.getLastRow() <= 1) {
+    return { ok: false, message: 'Sheet MASTER_PEGAWAI masih kosong.' };
+  }
+  var emps = sheetRowsToObjects(masterSheet, function(r) {
+    return {
+      idPegawai: String(r[0] || r[1] || '').trim(),
+      nip: String(r[1] || '').replace(/^'+/, '').trim(),
+      namaLengkap: String(r[2] || '').trim(),
+      jabatan: String(r[6] || '-').trim(),
+      unit: String(r[7] || '-').trim() || '-',
+      email: String(r[8] || '').trim(),
+      idAtasanLangsung: normRel_(r[10]),
+      idMudirUnit: normRel_(r[11]),
+      statusAktif: normActiveStatus_(r[13]),
+      tanggalLahir: normBirthPass_(r[16] || '')
+    };
+  });
+
+  var userSheet = ss.getSheetByName('USERS') || ss.insertSheet('USERS');
+  var roles = ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'];
+  var existingUsers = sheetRowsToObjects(userSheet, function(r) {
+    var isCol4Role = roles.indexOf(String(r[4] || '').toUpperCase().trim()) !== -1;
+    var hasPassCol = !isCol4Role;
+    return {
+      userId: String(r[0] || '').trim(),
+      idPegawai: String(r[1] || '').trim(),
+      namaPengguna: String(r[2] || '').trim(),
+      email: String(r[3] || '').trim(),
+      passwordPlain: String(hasPassCol ? r[4] : (r[11] || '')).replace(/^'+/, '').trim(),
+      role: String(hasPassCol ? r[5] : r[4]).trim() || 'PEGAWAI',
+      unit: String(hasPassCol ? r[6] : r[5]).trim() || '-',
+      idAtasan: normRel_(hasPassCol ? r[7] : r[6]),
+      idMudir: normRel_(hasPassCol ? r[8] : r[7]),
+      statusAkun: normActiveStatus_(hasPassCol ? r[9] : r[8]),
+      tanggalDibuat: String(hasPassCol ? r[10] : r[9]).trim() || now,
+      terakhirLogin: String(hasPassCol ? r[11] : r[10]).trim() || '-'
+    };
+  });
+
+  var maxUsrNum = 0;
+  existingUsers.forEach(function(u) {
+    var m = String(u.userId || '').match(/(\\d+)$/);
+    if (m) maxUsrNum = Math.max(maxUsrNum, parseInt(m[1], 10));
+  });
+
+  var detectRole = function(jab) {
+    var jl = String(jab || '').toLowerCase();
+    if (jl.indexOf('mudir') !== -1) return 'MUDIR UNIT';
+    if (jl.indexOf('kepala') !== -1 || jl.indexOf('kabag') !== -1 || jl.indexOf('kabid') !== -1 || jl.indexOf('koordinator') !== -1) return 'ATASAN LANGSUNG';
+    if (jl.indexOf('sdm') !== -1) return 'ADMIN SDM';
+    return 'PEGAWAI';
+  };
+
+  var added = 0;
+  var updated = 0;
+  var rows = [];
+  emps.forEach(function(e) {
+    if (!e.namaLengkap) return;
+    var matched = null;
+    for (var i = 0; i < existingUsers.length; i++) {
+      var u = existingUsers[i];
+      if ((e.idPegawai && u.idPegawai === e.idPegawai) ||
+          (e.nip && u.idPegawai === e.nip) ||
+          (e.namaLengkap && u.namaPengguna.toLowerCase() === e.namaLengkap.toLowerCase()) ||
+          (e.email && u.email && u.email.toLowerCase() === e.email.toLowerCase())) {
+        matched = u;
+        break;
+      }
+    }
+    if (matched) {
+      updated++;
+      rows.push([
+        matched.userId,
+        e.idPegawai,
+        e.namaLengkap,
+        e.email || matched.email,
+        "'" + (matched.passwordPlain || e.tanggalLahir || '10112026'),
+        matched.role || detectRole(e.jabatan),
+        e.unit || matched.unit || '-',
+        normRel_(e.idAtasanLangsung),
+        normRel_(e.idMudirUnit),
+        e.statusAktif,
+        matched.tanggalDibuat || now,
+        matched.terakhirLogin || '-'
+      ]);
+    } else {
+      maxUsrNum++;
+      added++;
+      rows.push([
+        'USR-' + ('000' + maxUsrNum).slice(-3),
+        e.idPegawai,
+        e.namaLengkap,
+        e.email || (e.nip + '@alandalus.sch.id'),
+        "'" + (e.tanggalLahir || '01011995'),
+        detectRole(e.jabatan),
+        e.unit || '-',
+        normRel_(e.idAtasanLangsung),
+        normRel_(e.idMudirUnit),
+        e.statusAktif,
+        now,
+        '-'
+      ]);
+    }
+  });
+
+  overwriteSheetRows(ss, 'USERS', rows);
+  return {
+    ok: true,
+    updated: updated,
+    added: added,
+    message: 'Sheet USERS berhasil diselaraskan dari MASTER_PEGAWAI (' + updated + ' diperbarui, ' + added + ' ditambahkan). ID Atasan, ID Mudir, Unit, Email, dan Status telah disamakan tanpa menghapus Role/Password.'
+  };
+}
+
+function menuSyncUsersFromMasterPegawai() {
+  var ui = SpreadsheetApp.getUi();
+  var res = syncUsersFromMasterPegawaiOnly();
+  ui.alert(res.ok ? 'USERS Diselaraskan' : 'Gagal', res.message, ui.ButtonSet.OK);
+}
+
+/**
+ * Menghitung ulang ID Atasan Langsung (Kabid/Kepala Divisi per Unit+Bidang) & ID Mudir Unit (Mudir per Unit)
+ * langsung dari tab MASTER_PEGAWAI, lalu otomatis menyelaraskan tab USERS.
+ */
+function recalculateAtasanMudirFromHierarchy() {
+  var ss = getTargetSpreadsheet();
+  var masterSheet = ss.getSheetByName('MASTER_PEGAWAI');
+  if (!masterSheet || masterSheet.getLastRow() <= 1) {
+    return { ok: false, message: 'Sheet MASTER_PEGAWAI masih kosong.' };
+  }
+  var today = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
+  var employees = sheetRowsToObjects(masterSheet, function(r) {
+    return {
+      idPegawai: String(r[0] || r[1] || '').trim(),
+      nip: String(r[1] || '').replace(/^'+/, '').trim(),
+      namaLengkap: String(r[2] || '').trim(),
+      jenisKelamin: String(r[3] || 'Laki-laki').trim(),
+      bidang: String(r[4] || '-').trim(),
+      bagian: String(r[5] || '-').trim(),
+      jabatan: String(r[6] || '-').trim(),
+      unit: String(r[7] || '-').trim(),
+      email: String(r[8] || '').trim(),
+      nomorTelepon: String(r[9] || '-').replace(/^'+/, '').trim(),
+      idAtasanLangsung: normRel_(r[10]),
+      idMudirUnit: normRel_(r[11]),
+      statusKepegawaian: String(r[12] || 'Pegawai Tetap').trim(),
+      statusAktif: normActiveStatus_(r[13]),
+      tanggalDibuat: String(r[14] || today).trim(),
+      tanggalDiperbarui: today,
+      tanggalLahir: normBirthPass_(r[16] || '')
+    };
+  });
+
+  var hier = resolveOrgHierarchyIds_(employees);
+  overwriteSheetRows(ss, 'MASTER_PEGAWAI', employees.map(function(e) {
+    return [
+      e.idPegawai, "'" + e.nip, e.namaLengkap, e.jenisKelamin, e.bidang, e.bagian,
+      e.jabatan, e.unit, e.email, "'" + e.nomorTelepon, e.idAtasanLangsung,
+      e.idMudirUnit, e.statusKepegawaian, e.statusAktif, e.tanggalDibuat, e.tanggalDiperbarui,
+      "'" + (e.tanggalLahir || '')
+    ];
+  }));
+
+  var userSync = syncUsersFromMasterPegawaiOnly();
+  var mudirLines = [];
+  for (var uk in hier.mudirByUnit) {
+    if (hier.mudirByUnit.hasOwnProperty(uk)) {
+      var mu = hier.mudirByUnit[uk];
+      mudirLines.push('- ' + mu.unit + ' => ' + mu.idPegawai + ' (' + mu.namaLengkap + ')');
+    }
+  }
+  var headLines = [];
+  for (var hKey in hier.headByUnitBidang) {
+    if (hier.headByUnitBidang.hasOwnProperty(hKey)) {
+      var hd = hier.headByUnitBidang[hKey];
+      headLines.push('- ' + hd.unit + ' | ' + hd.bidang + ' => ' + hd.idPegawai + ' (' + hd.namaLengkap + ')');
+    }
+  }
+  return {
+    ok: true,
+    changedAtasan: hier.changedAtasan,
+    changedMudir: hier.changedMudir,
+    userSync: userSync,
+    mudirLines: mudirLines,
+    headLines: headLines,
+    message:
+      'Berhasil menghitung otomatis struktur atasan & mudir pada ' + employees.length + ' pegawai.\\n' +
+      '- ID Atasan diperbarui: ' + hier.changedAtasan + '\\n' +
+      '- ID Mudir diperbarui: ' + hier.changedMudir + '\\n' +
+      '- USERS diselaraskan: ' + (userSync.updated || 0) + ' diperbarui, ' + (userSync.added || 0) + ' ditambahkan.\\n\\n' +
+      'Mudir per Unit:\\n' + (mudirLines.join('\\n') || '-') + '\\n\\n' +
+      'Kepala Bidang / Divisi per Unit & Bidang:\\n' + (headLines.join('\\n') || '-')
+  };
+}
+
+function menuRecalculateAtasanMudir() {
+  var ui = SpreadsheetApp.getUi();
+  var res = recalculateAtasanMudirFromHierarchy();
+  ui.alert(res.ok ? 'ID Atasan & Mudir Diperbarui' : 'Gagal', res.message, ui.ButtonSet.OK);
+}
+
+function menuCheckDataPegawaiMapping() {
+  var ui = SpreadsheetApp.getUi();
+  var ss = getTargetSpreadsheet();
+  var sourceSheet = findSourceDataPegawaiSheet_(ss, {});
+  if (!sourceSheet) {
+    ui.alert('Tab Tidak Ditemukan', 'Tab sumber "DATA PEGAWAI" tidak ditemukan di Spreadsheet ini.', ui.ButtonSet.OK);
+    return;
+  }
+  var headers = sourceSheet.getRange(1, 1, 1, sourceSheet.getLastColumn()).getDisplayValues()[0];
+  var normHeaders = headers.map(normHeaderKey_);
+  var showCol = function(label, idx) {
+    return '- ' + label + '  <--  ' + (idx !== -1 ? '"' + headers[idx] + '"' : '(tidak cocok — pertahankan nilai lama di MASTER_PEGAWAI)');
+  };
+  var lines = [
+    'Tab sumber terdeteksi: "' + sourceSheet.getName() + '"',
+    '',
+    showCol('ID Pegawai', findColIdx_(normHeaders, ['id pegawai', 'idpegawai', 'id', 'kode pegawai'])),
+    showCol('NIP', findColIdx_(normHeaders, ['nip', 'niy', 'nip / niy', 'nipniy', 'nomor induk', 'nik'])),
+    showCol('Nama Lengkap', findColIdx_(normHeaders, ['nama lengkap', 'nama pegawai', 'nama', 'namalengkap'])),
+    showCol('Jenis Kelamin', findColIdx_(normHeaders, ['jenis kelamin', 'jk', 'gender', 'lp', 'kelamin'])),
+    showCol('Bidang', findColIdx_(normHeaders, ['bidang', 'divisi', 'departemen'])),
+    showCol('Bagian', findColIdx_(normHeaders, ['bagian', 'sub bidang', 'sub bagian', 'subdivisi'])),
+    showCol('Jabatan', findColIdx_(normHeaders, ['jabatan', 'posisi', 'tugas'])),
+    showCol('Unit (ketat)', findColIdx_(normHeaders, ['unit', 'unit kerja', 'unit tugas', 'penempatan'], true)),
+    showCol('Email', findColIdx_(normHeaders, ['email', 'e-mail', 'gmail', 'alamat email'])),
+    showCol('Nomor Telepon', findColIdx_(normHeaders, ['nomor telepon', 'no telepon', 'no hp', 'no wa', 'whatsapp', 'telepon', 'hp', 'wa'])),
+    showCol('ID Atasan Langsung (ketat)', findColIdx_(normHeaders, ['id atasan langsung', 'id atasan'], true)),
+    showCol('ID Mudir Unit (ketat)', findColIdx_(normHeaders, ['id mudir unit', 'id mudir'], true)),
+    showCol('Status Kepegawaian', findColIdx_(normHeaders, ['status kepegawaian', 'status pegawai', 'jenis kepegawaian'])),
+    showCol('Status Aktif', findColIdx_(normHeaders, ['status aktif', 'status', 'keaktifan'])),
+    showCol('Tanggal Lahir', findColIdx_(normHeaders, ['tanggal lahir', 'tgl lahir', 'tanggal lahir (ddmmyyyy)', 'password', 'password (ddmmyyyy)', 'ttl']))
+  ];
+  ui.alert('Pemetaan Kolom Data Pegawai -> MASTER_PEGAWAI', lines.join('\\n'), ui.ButtonSet.OK);
+}
+
+// Jalankan fungsi ini 1 kali di Apps Script agar MASTER_PEGAWAI & USERS otomatis dirapikan dari DATA PEGAWAI setiap 15 menit!
+function setupAutoSyncTrigger() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'syncMasterPegawaiFromDataPegawai') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('syncMasterPegawaiFromDataPegawai')
+    .timeBased()
+    .everyMinutes(15)
+    .create();
+  return { ok: true, message: 'Trigger otomatis setiap 15 menit untuk syncMasterPegawaiFromDataPegawai berhasil diaktifkan.' };
+}
+
+function menuSetupAutoSyncTrigger() {
+  var ui = SpreadsheetApp.getUi();
+  var res = setupAutoSyncTrigger();
+  ui.alert('Sync Otomatis Aktif', res.message, ui.ButtonSet.OK);
+}
+
+// Trigger otomatis Google Sheets:
+// - Edit tab DATA PEGAWAI -> otomatis merapikan MASTER_PEGAWAI & USERS!
+// - Edit tab MASTER_PEGAWAI -> baris yang cocok di tab USERS langsung ikut berubah otomatis!
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    var sheet = e.range.getSheet();
+    if (!sheet) return;
+    var editedName = sheet.getName();
+    if (isDataPegawaiTabName_(editedName)) {
+      syncMasterPegawaiFromDataPegawai({ sourceSheetName: editedName });
+      return;
+    }
+    if (editedName !== 'MASTER_PEGAWAI') return;
+    var startRow = e.range.getRow();
+    var numRows = e.range.getNumRows();
+    if (startRow + numRows - 1 <= 1) return;
+
+    var ss = sheet.getParent();
+    var userSheet = ss.getSheetByName('USERS');
+    if (!userSheet || userSheet.getLastRow() <= 1) return;
+
+    var userValues = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, Math.max(userSheet.getLastColumn(), 12)).getDisplayValues();
+    var firstEditRow = Math.max(2, startRow);
+    var lastEditRow = startRow + numRows - 1;
+    var empRows = sheet.getRange(firstEditRow, 1, lastEditRow - firstEditRow + 1, Math.max(sheet.getLastColumn(), 16)).getDisplayValues();
+
+    var roles = ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'];
+
+    for (var i = 0; i < empRows.length; i++) {
+      var er = empRows[i];
+      var empId = String(er[0] || er[1] || '').trim();
+      var empNip = String(er[1] || '').trim();
+      var empName = String(er[2] || '').trim();
+      var empUnit = String(er[7] || '').trim() || '-';
+      var empEmail = String(er[8] || '').trim();
+      var empAtasan = normRel_(er[10]);
+      var empMudir = normRel_(er[11]);
+      var empStatus = String(er[13] || 'Aktif').trim() || 'Aktif';
+      if (!empId && !empName && !empEmail) continue;
+
+      for (var u = 0; u < userValues.length; u++) {
+        var ur = userValues[u];
+        var uEmpId = String(ur[1] || '').trim();
+        var uName = String(ur[2] || '').trim().toLowerCase();
+        var uEmail = String(ur[3] || '').trim().toLowerCase();
+        var matched =
+          (empId && uEmpId === empId) ||
+          (empNip && uEmpId === empNip) ||
+          (empName && uName === empName.toLowerCase()) ||
+          (empEmail && uEmail && uEmail === empEmail.toLowerCase());
+        if (!matched) continue;
+
+        var isCol4Role = roles.indexOf(String(ur[4] || '').toUpperCase().trim()) !== -1;
+        var hasPassCol = !isCol4Role;
+        var rowNum = u + 2;
+
+        userSheet.getRange(rowNum, 2, 1, 3).setValues([[empId, empName, empEmail || ur[3]]]);
+        if (hasPassCol) {
+          userSheet.getRange(rowNum, 7, 1, 4).setValues([[empUnit, empAtasan, empMudir, empStatus]]);
+        } else {
+          userSheet.getRange(rowNum, 6, 1, 4).setValues([[empUnit, empAtasan, empMudir, empStatus]]);
+        }
+        break;
+      }
+    }
+  } catch (err) {}
+}
+
 function sheetRowsToObjects(sheet, mapperFn) {
   if (!sheet || sheet.getLastRow() <= 1) return [];
   var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
@@ -212,8 +1229,8 @@ function readAllSheets(ss) {
         passwordPlain: hasPassCol ? r[4] : (r[11] || '10112026'),
         role: hasPassCol ? r[5] : r[4],
         unit: hasPassCol ? r[6] : r[5],
-        idAtasan: hasPassCol ? r[7] : r[6],
-        idMudir: hasPassCol ? r[8] : r[7],
+        idAtasan: normRel_(hasPassCol ? r[7] : r[6]),
+        idMudir: normRel_(hasPassCol ? r[8] : r[7]),
         statusAkun: (hasPassCol ? r[9] : r[8]) || 'Aktif',
         tanggalDibuat: hasPassCol ? r[10] : r[9],
         terakhirLogin: hasPassCol ? r[11] : r[10]
@@ -290,13 +1307,42 @@ function overwriteSheetRows(ss, sheetName, rows) {
 function writeAllSheets(ss, p) {
   if (Array.isArray(p.MASTER_PEGAWAI)) {
     overwriteSheetRows(ss, 'MASTER_PEGAWAI', p.MASTER_PEGAWAI.map(function(e) {
-      return [e.idPegawai || e.nip, "'" + e.nip, e.namaLengkap, e.jenisKelamin, e.bidang, e.bagian, e.jabatan, e.unit, e.email, "'" + e.nomorTelepon, e.idAtasanLangsung, e.idMudirUnit, e.statusKepegawaian, e.statusAktif, e.tanggalDibuat, e.tanggalDiperbarui];
+      return [
+        e.idPegawai || e.nip, "'" + e.nip, e.namaLengkap, e.jenisKelamin, e.bidang, e.bagian,
+        e.jabatan, e.unit, e.email, "'" + e.nomorTelepon, normRel_(e.idAtasanLangsung),
+        normRel_(e.idMudirUnit), e.statusKepegawaian, e.statusAktif, e.tanggalDibuat, e.tanggalDiperbarui,
+        e.tanggalLahir ? ("'" + String(e.tanggalLahir).replace(/^'+/, '')) : ''
+      ];
     }));
   }
   if (Array.isArray(p.USERS)) {
+    var empsList = Array.isArray(p.MASTER_PEGAWAI) ? p.MASTER_PEGAWAI : [];
     overwriteSheetRows(ss, 'USERS', p.USERS.map(function(u) {
+      var uEmpId = String(u.idPegawai || '').trim();
+      var uName = String(u.namaPengguna || '').trim().toLowerCase();
+      var uEmail = String(u.email || '').trim().toLowerCase();
+      var emp = null;
+      for (var i = 0; i < empsList.length; i++) {
+        var e = empsList[i];
+        if (!e) continue;
+        var eId = String(e.idPegawai || e.nip || '').trim();
+        var eNip = String(e.nip || '').trim();
+        var eName = String(e.namaLengkap || '').trim().toLowerCase();
+        var eEmail = String(e.email || '').trim().toLowerCase();
+        if ((uEmpId && (uEmpId === eId || uEmpId === eNip)) || (uName && eName === uName) || (uEmail && eEmail && eEmail === uEmail)) {
+          emp = e;
+          break;
+        }
+      }
       var passVal = u.passwordPlain || u.password || u.passwordHash || '';
-      return [u.userId, u.idPegawai, u.namaPengguna, u.email, String(passVal).indexOf("'") === 0 ? passVal : "'" + passVal, u.role, u.unit, u.idAtasan, u.idMudir, u.statusAkun, u.tanggalDibuat, u.terakhirLogin];
+      var idPegVal = emp ? (emp.idPegawai || emp.nip || u.idPegawai) : u.idPegawai;
+      var namaVal = emp ? (emp.namaLengkap || u.namaPengguna) : u.namaPengguna;
+      var emailVal = emp ? (emp.email || u.email) : u.email;
+      var unitVal = emp ? (emp.unit || u.unit || '-') : (u.unit || '-');
+      var idAtasanVal = emp ? normRel_(emp.idAtasanLangsung) : normRel_(u.idAtasan);
+      var idMudirVal = emp ? normRel_(emp.idMudirUnit) : normRel_(u.idMudir);
+      var statusVal = emp ? (emp.statusAktif || u.statusAkun || 'Aktif') : (u.statusAkun || 'Aktif');
+      return [u.userId, idPegVal, namaVal, emailVal, String(passVal).indexOf("'") === 0 ? passVal : "'" + passVal, u.role, unitVal, idAtasanVal, idMudirVal, statusVal, u.tanggalDibuat, u.terakhirLogin];
     }));
   }
   if (Array.isArray(p.PERMOHONAN)) {

@@ -2,6 +2,8 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import zlib from 'zlib';
+import { promisify } from 'util';
 import dotenv from 'dotenv';
 import {
   checkServerGasHealth,
@@ -199,17 +201,32 @@ app.use(express.json({ limit: '15mb' }));
     }
   });
 
+  const gzipAsync = promisify(zlib.gzip);
+
   // Endpoint 0B: Shared Database Store (otomatis menarik dari Google Spreadsheet via GAS_WEB_APP_URL saat cold-start)
   app.get('/api/store', async (req: Request, res: Response) => {
     try {
       const forceRefresh = req.query.refresh === '1' || req.query.force === '1';
       const { store, source, envGasConfigured } = await loadStoreFromBackend({ forceRefresh });
-      res.json({
+      const jsonStr = JSON.stringify({
         ok: true,
         store,
         source,
         envGasConfigured,
       });
+
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      if (acceptEncoding.includes('gzip') && jsonStr.length > 16_384) {
+        const compressed = await gzipAsync(Buffer.from(jsonStr, 'utf-8'));
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.send(compressed);
+        return;
+      }
+
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.send(jsonStr);
     } catch {
       res.status(500).json({ ok: false, error: 'Gagal memuat data dari server.' });
     }

@@ -286,17 +286,14 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-              Ketentuan Izin &amp; Cuti ({store.KETENTUAN_IZIN_CUTI.length} Kategori)
+            <h1 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
+              Ketentuan Izin &amp; Cuti
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Pedoman resmi Divisi SDM &amp; Penjaminan Mutu Pesantren Al-Andalus
-            </p>
           </div>
           <button
             type="button"
             onClick={() => exportLeavePoliciesToExcel(store.KETENTUAN_IZIN_CUTI)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl whitespace-nowrap shrink-0 transition-colors"
           >
             <FileSpreadsheet className="w-4 h-4" />
             Unduh Excel (.xlsx)
@@ -304,12 +301,12 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
         </div>
 
         {policyNoteMessage && (
-          <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-3">
+          <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#065F46] text-xs flex items-center justify-between gap-3">
             <span>{policyNoteMessage}</span>
             <button
               type="button"
               onClick={() => setPolicyNoteMessage(null)}
-              className="font-semibold text-emerald-800 underline shrink-0"
+              className="font-semibold text-[#065F46] underline shrink-0"
             >
               Tutup
             </button>
@@ -319,9 +316,9 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
         {editingPolicy && (
           <form
             onSubmit={handleSavePolicyNote}
-            className="bg-white border border-emerald-600 rounded-xl p-4 sm:p-5 space-y-4"
+            className="bg-white border border-[#065F46] rounded-xl p-4 sm:p-5 space-y-4"
           >
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-semibold text-[#0F172A]">
               Kelola Kebijakan — {editingPolicy.idKategori}
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -331,7 +328,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   type="text"
                   readOnly
                   value={editingPolicy.namaKeperluan}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 bg-slate-50 border border-[#E2E8F0] rounded-xl"
                 />
               </div>
               <div>
@@ -340,7 +337,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   type="text"
                   readOnly
                   value={editingPolicy.durasi}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 bg-slate-50 border border-[#E2E8F0] rounded-xl"
                 />
               </div>
               <div>
@@ -349,7 +346,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   type="text"
                   readOnly
                   value={editingPolicy.minimalPengajuan}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 bg-slate-50 border border-[#E2E8F0] rounded-xl"
                 />
               </div>
             </div>
@@ -362,7 +359,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   onChange={(e) =>
                     setEditingPolicy({ ...editingPolicy, keterangan: e.target.value })
                   }
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#E2E8F0] rounded-xl"
                 />
               </div>
               <div>
@@ -375,7 +372,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                       statusAktif: e.target.value as 'Aktif' | 'Nonaktif',
                     })
                   }
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  className="w-full px-3 py-2 border border-[#E2E8F0] rounded-xl bg-white"
                 >
                   <option value="Aktif">Aktif</option>
                   <option value="Nonaktif">Nonaktif</option>
@@ -386,13 +383,13 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
               <button
                 type="button"
                 onClick={() => setEditingPolicy(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl"
               >
                 Simpan
               </button>
@@ -405,14 +402,14 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
           {store.KETENTUAN_IZIN_CUTI.map((pol, index) => (
             <div
               key={pol.idKategori}
-              className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs"
+              className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-3.5 space-y-2 text-xs"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-[11px] text-[#475569]">
                     #{index + 1} · {pol.idKategori}
                   </span>
-                  <h3 className="font-semibold text-slate-900 text-sm mt-0.5">
+                  <h3 className="font-semibold text-[#0F172A] text-sm mt-0.5">
                     {pol.namaKeperluan}
                   </h3>
                 </div>
@@ -420,33 +417,33 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   <button
                     type="button"
                     onClick={() => setEditingPolicy(pol)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-[#E2E8F0] rounded-xl shrink-0"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     Edit
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+              <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                 <div>
-                  <span className="text-[10px] text-slate-500 block">Durasi</span>
-                  <strong className="text-emerald-700">{pol.durasi}</strong>
+                  <span className="text-[10px] text-[#475569] block">Durasi</span>
+                  <strong className="text-[#065F46]">{pol.durasi}</strong>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 block">Minimal Pengajuan</span>
+                  <span className="text-[10px] text-[#475569] block">Minimal Pengajuan</span>
                   <strong className="text-slate-800">{pol.minimalPengajuan}</strong>
                 </div>
               </div>
-              <p className="text-slate-600 leading-relaxed">{pol.keterangan}</p>
+              <p className="text-[#475569] leading-relaxed">{pol.keterangan}</p>
             </div>
           ))}
         </div>
 
         {/* Desktop Table */}
-        <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-x-auto">
+        <div className="hidden md:block bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+              <tr className="bg-slate-50 border-b border-[#E2E8F0] text-[#475569] font-semibold">
                 <th className="py-3 px-4 w-12">No</th>
                 <th className="py-3 px-4">Keperluan Izin/Cuti</th>
                 <th className="py-3 px-4">Durasi</th>
@@ -458,17 +455,17 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
             <tbody className="divide-y divide-slate-100">
               {store.KETENTUAN_IZIN_CUTI.map((pol, index) => (
                 <tr key={pol.idKategori} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-4 font-mono text-slate-500 tabular-nums">{index + 1}</td>
-                  <td className="py-3 px-4 font-semibold text-slate-900">{pol.namaKeperluan}</td>
-                  <td className="py-3 px-4 font-semibold text-emerald-700">{pol.durasi}</td>
+                  <td className="py-3 px-4 font-mono text-[#475569] tabular-nums">{index + 1}</td>
+                  <td className="py-3 px-4 font-semibold text-[#0F172A]">{pol.namaKeperluan}</td>
+                  <td className="py-3 px-4 font-semibold text-[#065F46]">{pol.durasi}</td>
                   <td className="py-3 px-4 text-slate-700">{pol.minimalPengajuan}</td>
-                  <td className="py-3 px-4 text-slate-600">{pol.keterangan}</td>
+                  <td className="py-3 px-4 text-[#475569]">{pol.keterangan}</td>
                   {isAdminSdm && (
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
                         onClick={() => setEditingPolicy(pol)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         Edit
@@ -482,13 +479,13 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
         </div>
 
         {/* Kalender Libur Resmi Pesantren */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-semibold text-[#0F172A]">
                 Daftar Hari Libur Resmi Pesantren ({pesantrenHolidays.length})
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-[#475569] mt-0.5">
                 Tanggal berikut otomatis dikecualikan agar tidak memotong kuota cuti tahunan 12 hari.
               </p>
             </div>
@@ -497,7 +494,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
           {isAdminSdm && (
             <form
               onSubmit={handleAddPesantrenHoliday}
-              className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs"
+              className="p-3.5 rounded-xl bg-slate-50 border border-[#E2E8F0] grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs"
             >
               <div className="sm:col-span-4">
                 <label className="block font-medium text-slate-700 mb-1">Tanggal Libur</label>
@@ -506,7 +503,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   required
                   value={newHolidayDate}
                   onChange={(e) => setNewHolidayDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono"
+                  className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] font-mono"
                 />
               </div>
               <div className="sm:col-span-5">
@@ -517,13 +514,13 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   value={newHolidayLabel}
                   onChange={(e) => setNewHolidayLabel(e.target.value)}
                   placeholder="Contoh: Libur Idul Fitri..."
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
                 />
               </div>
               <div className="sm:col-span-3">
                 <button
                   type="submit"
-                  className="w-full py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg inline-flex items-center justify-center gap-1.5"
+                  className="w-full py-2 px-3 bg-[#065F46] hover:bg-[#047857] text-white font-semibold rounded-xl inline-flex items-center justify-center gap-1.5"
                 >
                   <CalendarPlus className="w-4 h-4" />
                   Tambah
@@ -536,17 +533,17 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
             {pesantrenHolidays.map((h) => (
               <div
                 key={h.tanggal}
-                className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                className="p-3 rounded-xl bg-slate-50 border border-[#E2E8F0] flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="font-mono font-semibold text-emerald-700">{h.tanggal}</div>
+                  <div className="font-mono font-semibold text-[#065F46]">{h.tanggal}</div>
                   <div className="text-slate-800 truncate">{h.keterangan}</div>
                 </div>
                 {isAdminSdm && (
                   <button
                     type="button"
                     onClick={() => handleDeletePesantrenHoliday(h.tanggal)}
-                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg shrink-0"
+                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-xl shrink-0"
                     title="Hapus tanggal libur"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -568,14 +565,14 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+          <h1 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
             {mode === 'arsip'
               ? isAdminSdm
                 ? `Arsip Semua Surat & Update TTD (${visibleRequests.length})`
                 : `Arsip Surat Saya (${visibleRequests.length})`
               : 'Laporan & Rekapitulasi Izin / Cuti'}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-[#475569] mt-0.5">
             {mode === 'arsip'
               ? `Folder Google Drive terpusat: ${ARSIP_IZIN_ISO_FOLDER_NAME} · AIS-FRM-SEK.02.11`
               : 'Rekapitulasi lengkap permohonan izin/cuti pegawai siap ekspor Excel dan PDF.'}
@@ -588,15 +585,15 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
               <button
                 type="button"
                 onClick={() => exportLeaveReportToExcel(filteredRequests, store.MASTER_PEGAWAI)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl whitespace-nowrap transition-colors"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                <FileSpreadsheet className="w-4 h-4 text-[#065F46]" />
                 Ekspor Excel
               </button>
               <button
                 type="button"
                 onClick={handleExportReportToPdf}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl whitespace-nowrap transition-colors"
               >
                 <Download className="w-4 h-4" />
                 Ekspor PDF
@@ -607,7 +604,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
             href={ARSIP_IZIN_ISO_FOLDER_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#065F46] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl whitespace-nowrap transition-colors"
           >
             <FolderOpen className="w-4 h-4" />
             Folder Drive
@@ -617,12 +614,12 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
       </div>
 
       {driveUploadFeedback && (
-        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-3">
+        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#065F46] text-xs flex items-center justify-between gap-3">
           <span>{driveUploadFeedback}</span>
           <button
             type="button"
             onClick={() => setDriveUploadFeedback(null)}
-            className="font-semibold text-emerald-800 underline shrink-0"
+            className="font-semibold text-[#065F46] underline shrink-0"
           >
             Tutup
           </button>
@@ -631,12 +628,12 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
 
       {/* Filter Bar Minimalis */}
       <div
-        className={`bg-white border border-slate-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 ${
+        className={`bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-3.5 grid grid-cols-1 sm:grid-cols-2 ${
           isAdminSdm ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
         } gap-2.5 text-xs`}
       >
         <div className="sm:col-span-2 lg:col-span-2">
-          <label className="block text-[11px] font-medium text-slate-500 mb-1">
+          <label className="block text-[11px] font-medium text-[#475569] mb-1">
             Cari Nama / Nomor Surat
           </label>
           <div className="relative">
@@ -646,28 +643,28 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
               value={searchNameOrNo}
               onChange={(e) => setSearchNameOrNo(e.target.value)}
               placeholder="Nama pegawai atau AIS-IZC-..."
-              className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full pl-8 pr-3 py-1.5 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] focus:outline-none focus:ring-2 focus:ring-[#065F46]"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-slate-500 mb-1">Dari Tanggal</label>
+          <label className="block text-[11px] font-medium text-[#475569] mb-1">Dari Tanggal</label>
           <input
             type="date"
             value={filterStartDate}
             onChange={(e) => setFilterStartDate(e.target.value)}
-            className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-mono"
+            className="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] font-mono"
           />
         </div>
 
         {isAdminSdm && (
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Bidang</label>
+            <label className="block text-[11px] font-medium text-[#475569] mb-1">Bidang</label>
             <select
               value={filterBidang}
               onChange={(e) => setFilterBidang(e.target.value)}
-              className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg"
+              className="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
             >
               <option value="SEMUA">Semua Bidang</option>
               {bidangOptions.map((b) => (
@@ -680,11 +677,11 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
         )}
 
         <div>
-          <label className="block text-[11px] font-medium text-slate-500 mb-1">Kategori</label>
+          <label className="block text-[11px] font-medium text-[#475569] mb-1">Kategori</label>
           <select
             value={filterKategori}
             onChange={(e) => setFilterKategori(e.target.value)}
-            className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg"
+            className="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
           >
             <option value="SEMUA">Semua Kategori</option>
             {store.KETENTUAN_IZIN_CUTI.map((k) => (
@@ -696,11 +693,11 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-slate-500 mb-1">Status</label>
+          <label className="block text-[11px] font-medium text-[#475569] mb-1">Status</label>
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg"
+            className="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
           >
             <option value="SEMUA">Semua Status</option>
             <option value="DISETUJUI">DISETUJUI</option>
@@ -717,7 +714,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
       {/* MOBILE VIEW (< 768px) */}
       <div className="md:hidden space-y-3">
         {filteredRequests.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-8 text-center text-xs text-[#475569]">
             Tidak ada dokumen yang sesuai dengan filter pencarian.
           </div>
         ) : (
@@ -731,15 +728,15 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
             return (
               <div
                 key={req.idPermohonan}
-                className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs"
+                className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-4 space-y-3 text-xs"
               >
                 <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <div>
-                    <span className="font-mono font-semibold text-emerald-700 text-xs">
+                    <span className="font-mono font-semibold text-[#065F46] text-xs">
                       {req.nomorPermohonan}
                     </span>
-                    <h3 className="font-bold text-slate-900 text-sm mt-0.5">{req.namaPegawai}</h3>
-                    <p className="text-[11px] text-slate-500">
+                    <h3 className="font-semibold text-[#0F172A] text-sm mt-0.5">{req.namaPegawai}</h3>
+                    <p className="text-[11px] text-[#475569]">
                       {req.bidang} / {req.unit}
                     </p>
                   </div>
@@ -750,23 +747,23 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="text-[11px] text-slate-500 block">Keperluan</span>
-                    <strong className="text-slate-900">{req.jenisPermohonan}</strong> — {req.kategoriKeperluan}
+                    <span className="text-[11px] text-[#475569] block">Keperluan</span>
+                    <strong className="text-[#0F172A]">{req.jenisPermohonan}</strong> — {req.kategoriKeperluan}
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-500 block">Tanggal</span>
-                    <span className="font-mono text-slate-900">
+                    <span className="text-[11px] text-[#475569] block">Tanggal</span>
+                    <span className="font-mono text-[#0F172A]">
                       {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
                     </span>
                   </div>
                 </div>
 
                 {/* Status Update 3 TTD */}
-                <div className="grid grid-cols-3 gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100 text-[10px]">
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-50 p-2 rounded-xl border border-slate-100 text-[10px]">
                   <div className="text-center">
                     <div className="font-semibold text-slate-700">Pemohon</div>
                     {hasPemohonSig ? (
-                      <img src={req.ttdPemohonUrl} alt="TTD Pemohon" className="h-7 mx-auto object-contain mt-1 bg-white rounded border border-slate-200 px-1" />
+                      <img src={req.ttdPemohonUrl} alt="TTD Pemohon" className="h-7 mx-auto object-contain mt-1 bg-white rounded border border-[#E2E8F0] px-1" />
                     ) : (
                       <div className="text-slate-400 mt-1">Belum</div>
                     )}
@@ -774,15 +771,15 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   <div className="text-center">
                     <div className="font-semibold text-slate-700">Atasan</div>
                     {hasAtasanSig ? (
-                      <img src={req.ttdAtasanUrl} alt="TTD Atasan" className="h-7 mx-auto object-contain mt-1 bg-white rounded border border-slate-200 px-1" />
+                      <img src={req.ttdAtasanUrl} alt="TTD Atasan" className="h-7 mx-auto object-contain mt-1 bg-white rounded border border-[#E2E8F0] px-1" />
                     ) : (
-                      <div className="text-amber-600 mt-1">{req.statusAtasan}</div>
+                      <div className="text-[#D97706] mt-1">{req.statusAtasan}</div>
                     )}
                   </div>
                   <div className="text-center">
                     <div className="font-semibold text-slate-700">Mudir</div>
                     {hasMudirSig ? (
-                      <img src={req.ttdMudirUrl} alt="TTD Mudir" className="h-7 mx-auto object-contain mt-1 bg-white rounded border border-slate-200 px-1" />
+                      <img src={req.ttdMudirUrl} alt="TTD Mudir" className="h-7 mx-auto object-contain mt-1 bg-white rounded border border-[#E2E8F0] px-1" />
                     ) : (
                       <div className="text-slate-400 mt-1">{req.statusMudir}</div>
                     )}
@@ -790,8 +787,8 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                 </div>
 
                 {hasPemohonSig && hasAtasanSig && hasMudirSig && (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[#065F46] text-[11px] font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                     <span>
                       Semua tanda tangan lengkap —{' '}
                       <strong className="font-semibold">
@@ -805,7 +802,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   <button
                     type="button"
                     onClick={() => onPreviewOfficialPdf(req)}
-                    className="flex-1 inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-semibold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     Surat
@@ -813,7 +810,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   <button
                     type="button"
                     onClick={() => generateOfficialLeavePDF(req, emp, 'download')}
-                    className="flex-1 inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl"
                   >
                     <Download className="w-3.5 h-3.5" />
                     PDF
@@ -821,7 +818,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   <button
                     type="button"
                     onClick={() => generateOfficialLeaveWord(req, emp)}
-                    className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
+                    className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)]"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     Word
@@ -830,7 +827,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                     type="button"
                     onClick={() => handleUploadSinglePdfToDrive(req)}
                     disabled={uploadingReqId === req.idPermohonan}
-                    className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg"
+                    className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-medium text-[#065F46] bg-emerald-50 border border-emerald-200 rounded-xl"
                   >
                     {uploadingReqId === req.idPermohonan ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -842,10 +839,10 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   <button
                     type="button"
                     onClick={() => handleCopyUrl(clearDriveUrl, req.idPermohonan)}
-                    className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded-lg"
+                    className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-medium text-[#475569] bg-slate-50 border border-[#E2E8F0] rounded-xl"
                   >
                     {copiedUrlId === req.idPermohonan ? (
-                      <CheckCheck className="w-3.5 h-3.5 text-emerald-700" />
+                      <CheckCheck className="w-3.5 h-3.5 text-[#065F46]" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
@@ -854,7 +851,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                     <button
                       type="button"
                       onClick={() => onDeleteRequest(req)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg"
+                      className="inline-flex items-center justify-center gap-1 py-2 px-2.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-xl"
                       title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -869,10 +866,10 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
       </div>
 
       {/* DESKTOP TABLE (>= 768px) */}
-      <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-x-auto">
+      <div className="hidden md:block bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+            <tr className="bg-slate-50 border-b border-[#E2E8F0] text-[#475569] font-semibold">
               <th className="py-3 px-3">Nomor &amp; Tanggal</th>
               <th className="py-3 px-3">Pegawai</th>
               <th className="py-3 px-3">Keperluan &amp; Durasi</th>
@@ -884,7 +881,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
           <tbody className="divide-y divide-slate-100">
             {filteredRequests.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-500">
+                <td colSpan={6} className="py-8 text-center text-[#475569]">
                   Tidak ada data permohonan yang sesuai dengan filter pencarian.
                 </td>
               </tr>
@@ -898,15 +895,15 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
 
                 return (
                   <tr key={req.idPermohonan} className="hover:bg-slate-50/70 align-top">
-                    <td className="py-3 px-3 font-mono font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-3 font-mono font-semibold text-[#065F46] tabular-nums whitespace-nowrap">
                       {req.nomorPermohonan}
-                      <div className="text-[11px] font-normal text-slate-500 mt-0.5">
+                      <div className="text-[11px] font-normal text-[#475569] mt-0.5">
                         {req.tanggalPengajuan}
                       </div>
                     </td>
                     <td className="py-3 px-3">
-                      <div className="font-semibold text-slate-900">{req.namaPegawai}</div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="font-semibold text-[#0F172A]">{req.namaPegawai}</div>
+                      <div className="text-[11px] text-[#475569]">
                         {req.bidang} · {req.unit}
                       </div>
                     </td>
@@ -914,7 +911,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                       <div className="font-semibold text-slate-800">
                         {req.jenisPermohonan} — {req.kategoriKeperluan}
                       </div>
-                      <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                      <div className="text-[11px] font-mono text-[#475569] mt-0.5">
                         {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
                       </div>
                     </td>
@@ -923,10 +920,10 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                         className={`font-semibold ${
                           req.statusPermohonan === 'DISETUJUI' ||
                           req.statusPermohonan === 'DIARSIPKAN'
-                            ? 'text-emerald-700'
+                            ? 'text-[#065F46]'
                             : req.statusPermohonan.includes('DITOLAK')
                             ? 'text-red-600'
-                            : 'text-amber-700'
+                            : 'text-[#D97706]'
                         }`}
                       >
                         {req.statusPermohonan}
@@ -936,9 +933,9 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-2">
                         <div className="flex flex-col items-center gap-0.5 w-16">
-                          <span className="text-[10px] text-slate-500 inline-flex items-center gap-0.5">
+                          <span className="text-[10px] text-[#475569] inline-flex items-center gap-0.5">
                             {hasPemohonSig ? (
-                              <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                              <CheckCircle2 className="w-3 h-3 text-[#065F46]" />
                             ) : (
                               <Clock className="w-3 h-3 text-slate-400" />
                             )}
@@ -948,18 +945,18 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                             <img
                               src={req.ttdPemohonUrl}
                               alt="TTD Pemohon"
-                              className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-0.5"
+                              className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-0.5"
                             />
                           ) : (
                             <span className="text-[10px] text-slate-400">—</span>
                           )}
                         </div>
                         <div className="flex flex-col items-center gap-0.5 w-16">
-                          <span className="text-[10px] text-slate-500 inline-flex items-center gap-0.5">
+                          <span className="text-[10px] text-[#475569] inline-flex items-center gap-0.5">
                             {hasAtasanSig ? (
-                              <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                              <CheckCircle2 className="w-3 h-3 text-[#065F46]" />
                             ) : (
-                              <Clock className="w-3 h-3 text-amber-600" />
+                              <Clock className="w-3 h-3 text-[#D97706]" />
                             )}
                             Atasan
                           </span>
@@ -968,16 +965,16 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                               src={req.ttdAtasanUrl}
                               alt="TTD Atasan"
                               title={req.namaAtasan || 'Atasan Langsung'}
-                              className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-0.5"
+                              className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-0.5"
                             />
                           ) : (
                             <span className="text-[10px] text-slate-400">—</span>
                           )}
                         </div>
                         <div className="flex flex-col items-center gap-0.5 w-16">
-                          <span className="text-[10px] text-slate-500 inline-flex items-center gap-0.5">
+                          <span className="text-[10px] text-[#475569] inline-flex items-center gap-0.5">
                             {hasMudirSig ? (
-                              <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                              <CheckCircle2 className="w-3 h-3 text-[#065F46]" />
                             ) : (
                               <Clock className="w-3 h-3 text-slate-400" />
                             )}
@@ -988,7 +985,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                               src={req.ttdMudirUrl}
                               alt="TTD Mudir"
                               title={req.namaMudir || 'Mudir Unit'}
-                              className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-0.5"
+                              className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-0.5"
                             />
                           ) : (
                             <span className="text-[10px] text-slate-400">—</span>
@@ -996,8 +993,8 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                         </div>
                       </div>
                       {hasPemohonSig && hasAtasanSig && hasMudirSig && (
-                        <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-semibold">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-700 shrink-0" />
+                        <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-[#065F46] text-[10px] font-semibold">
+                          <CheckCircle2 className="w-3 h-3 text-[#065F46] shrink-0" />
                           <span>TTD lengkap · Download surat izin &amp; upload di ESSA</span>
                         </div>
                       )}
@@ -1007,7 +1004,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                         <button
                           type="button"
                           onClick={() => onPreviewOfficialPdf(req)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
                           title="Lihat Surat & TTD"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -1016,7 +1013,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                         <button
                           type="button"
                           onClick={() => generateOfficialLeavePDF(req, emp, 'download')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#065F46] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl"
                           title="Unduh PDF Resmi (A4)"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -1025,7 +1022,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                         <button
                           type="button"
                           onClick={() => generateOfficialLeaveWord(req, emp)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
                           title="Unduh Word (.doc A4)"
                         >
                           <FileText className="w-3.5 h-3.5" />
@@ -1035,23 +1032,23 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                           type="button"
                           onClick={() => handleUploadSinglePdfToDrive(req)}
                           disabled={uploadingReqId === req.idPermohonan}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
                           title="Upload PDF ke Google Drive"
                         >
                           {uploadingReqId === req.idPermohonan ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           ) : (
-                            <UploadCloud className="w-3.5 h-3.5 text-emerald-700" />
+                            <UploadCloud className="w-3.5 h-3.5 text-[#065F46]" />
                           )}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleCopyUrl(clearDriveUrl, req.idPermohonan)}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+                          className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-[#475569] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
                           title="Salin Link Folder Drive"
                         >
                           {copiedUrlId === req.idPermohonan ? (
-                            <CheckCheck className="w-3.5 h-3.5 text-emerald-700" />
+                            <CheckCheck className="w-3.5 h-3.5 text-[#065F46]" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
@@ -1060,7 +1057,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                           <button
                             type="button"
                             onClick={() => onDeleteRequest(req)}
-                            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-xl"
                             title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

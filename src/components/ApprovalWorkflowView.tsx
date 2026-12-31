@@ -734,10 +734,10 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
   };
 
   const getStatusTextClass = (status: string) => {
-    if (status === 'DISETUJUI' || status === 'DIARSIPKAN') return 'text-emerald-700';
+    if (status === 'DISETUJUI' || status === 'DIARSIPKAN') return 'text-[#065F46]';
     if (status.includes('DITOLAK')) return 'text-red-600';
-    if (status.includes('REVISI')) return 'text-amber-700';
-    return 'text-amber-700';
+    if (status.includes('REVISI')) return 'text-[#D97706]';
+    return 'text-[#D97706]';
   };
 
   return (
@@ -745,22 +745,19 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       {/* Header & Filter Ringkas */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-            Persetujuan &amp; Disposisi
+          <h1 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
+            Persetujuan
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Tanda tangan berjenjang: Pemohon → Atasan Langsung → Mudir Unit → PDF Resmi
-          </p>
         </div>
 
-        <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs self-start sm:self-auto">
+        <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs self-start sm:self-auto">
           <button
             type="button"
             onClick={() => setListFilter('PENDING')}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-xl font-medium transition-colors whitespace-nowrap ${
               listFilter === 'PENDING'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-[#0F172A] shadow-2xs'
+                : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
             Perlu Tindakan ({pendingActionRequests.length})
@@ -768,10 +765,10 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           <button
             type="button"
             onClick={() => setListFilter('ALL')}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-xl font-medium transition-colors whitespace-nowrap ${
               listFilter === 'ALL'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-[#0F172A] shadow-2xs'
+                : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
             Semua ({visibleRequests.length})
@@ -784,7 +781,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
         <div
           className={`px-4 py-3 rounded-xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-emerald-50 border-emerald-200 text-[#065F46]'
               : 'bg-red-50 border-red-200 text-red-900'
           }`}
         >
@@ -792,7 +789,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-slate-500 hover:text-slate-800 shrink-0"
+            className="text-[#475569] hover:text-slate-800 shrink-0"
             aria-label="Tutup"
           >
             <X className="w-4 h-4" />
@@ -804,21 +801,21 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
       {selectedRequest && (
         <div
           ref={decisionPanelRef}
-          className="bg-white border border-emerald-600 rounded-xl p-4 sm:p-5 space-y-4"
+          className="bg-white border border-[#065F46] rounded-xl p-5 sm:p-6 space-y-5 shadow-[0_2px_8px_rgba(6,95,70,0.08)]"
         >
           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-emerald-700">
+              <div className="text-xs font-semibold text-[#065F46]">
                 {selectedRequest.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN'
                   ? 'Persetujuan Atasan Langsung'
                   : 'Persetujuan Mudir Unit'}
                 {' · '}
                 <span className="font-mono">{selectedRequest.nomorPermohonan}</span>
               </div>
-              <h2 className="text-base font-bold text-slate-900 mt-0.5">
+              <h2 className="text-base font-semibold text-[#0F172A] mt-0.5">
                 {selectedRequest.namaPegawai}
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <p className="text-xs text-[#475569] mt-0.5">
                 {selectedRequest.jenisPermohonan} — {selectedRequest.kategoriKeperluan} ·{' '}
                 <span className="font-mono tabular-nums">
                   {selectedRequest.tanggalMulai} s/d {selectedRequest.tanggalSelesai} ({selectedRequest.jumlahHari})
@@ -828,7 +825,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedRequest(null)}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg shrink-0"
+              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl shrink-0"
               aria-label="Tutup panel"
             >
               <X className="w-4 h-4" />
@@ -840,14 +837,14 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
             <button
               type="button"
               onClick={() => setShowLetterPreview((prev) => !prev)}
-              className="text-xs font-medium text-emerald-700 hover:underline inline-flex items-center gap-1"
+              className="text-xs font-medium text-[#065F46] hover:underline inline-flex items-center gap-1"
             >
               <Eye className="w-3.5 h-3.5" />
               {showLetterPreview ? 'Sembunyikan Pratinjau Surat A4' : 'Lihat Pratinjau Surat A4'}
             </button>
 
             {showLetterPreview && (
-              <div className="mt-2 bg-slate-50 border border-slate-200 rounded-xl p-2 sm:p-3 max-h-[360px] overflow-y-auto">
+              <div className="mt-2 bg-slate-50 border border-[#E2E8F0] rounded-xl p-2 sm:p-3 max-h-[360px] overflow-y-auto">
                 <OfficialLetterPaper
                   compact
                   employee={store.MASTER_PEGAWAI.find(
@@ -882,7 +879,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           </div>
 
           {isSelectedMissingPemohonSig && (
-            <div className="px-3.5 py-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs flex items-start gap-2">
+            <div className="px-3.5 py-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
               <span>
                 <strong>Perhatian Audit TTD:</strong> Surat ini belum memiliki tanda tangan digital Pemohon. Persetujuan (<strong>Setujui</strong>) dikunci — gunakan <strong>Minta Revisi</strong> atau <strong>Tolak</strong> agar Pemohon melengkapi tanda tangan terlebih dahulu.
@@ -892,7 +889,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
           {/* Pilihan Keputusan */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700">Keputusan</label>
+            <label className="block text-xs font-medium text-slate-700">Keputusan</label>
             <div className="inline-flex flex-wrap gap-1.5">
               {(['SETUJUI', 'MINTA REVISI', 'TOLAK'] as const).map((opt) => {
                 const blockedSetujui = opt === 'SETUJUI' && isSelectedMissingPemohonSig;
@@ -906,16 +903,16 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                       setDecisionType(opt);
                       setPanelError(null);
                     }}
-                    className={`px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                    className={`px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors ${
                       blockedSetujui
-                        ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                        ? 'bg-slate-100 text-slate-400 border-[#E2E8F0] cursor-not-allowed'
                         : decisionType === opt
                         ? opt === 'SETUJUI'
-                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          ? 'bg-[#065F46] text-white border-emerald-700'
                           : opt === 'MINTA REVISI'
-                          ? 'bg-amber-600 text-white border-amber-600'
+                          ? 'bg-[#D97706] text-white border-amber-600'
                           : 'bg-red-600 text-white border-red-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
                     }`}
                   >
                     {opt === 'SETUJUI'
@@ -933,7 +930,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
           {/* Catatan */}
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-medium text-slate-700">
               Catatan{' '}
               {(decisionType === 'TOLAK' || decisionType === 'MINTA REVISI') ? (
                 <span className="text-red-600">(Wajib)</span>
@@ -950,7 +947,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                   ? 'Tambahkan catatan singkat jika perlu...'
                   : 'Tuliskan alasan penolakan atau poin revisi...'
               }
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#065F46]"
             />
           </div>
 
@@ -982,7 +979,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
           )}
 
           {panelError && (
-            <div className="px-3 py-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
+            <div className="px-3 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{panelError}</span>
             </div>
@@ -992,7 +989,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedRequest(null)}
-              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
             >
               Batal
             </button>
@@ -1001,10 +998,10 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                 type="button"
                 disabled={isApprovalSubmitLocked}
                 onClick={() => void handleExecuteSupervisorDecision()}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl transition-colors ${
                   isApprovalSubmitLocked
-                    ? 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
-                    : 'text-white bg-emerald-700 hover:bg-emerald-800'
+                    ? 'text-slate-400 bg-slate-100 border border-[#E2E8F0] cursor-not-allowed'
+                    : 'text-white bg-[#065F46] hover:bg-[#047857]'
                 }`}
               >
                 {isSavingDecision ? (
@@ -1028,10 +1025,10 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                 type="button"
                 disabled={isApprovalSubmitLocked}
                 onClick={() => void handleExecuteMudirDecision()}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl transition-colors ${
                   isApprovalSubmitLocked
-                    ? 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
-                    : 'text-white bg-emerald-700 hover:bg-emerald-800'
+                    ? 'text-slate-400 bg-slate-100 border border-[#E2E8F0] cursor-not-allowed'
+                    : 'text-white bg-[#065F46] hover:bg-[#047857]'
                 }`}
               >
                 {isSavingDecision ? (
@@ -1057,19 +1054,19 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
 
       {/* DAFTAR PERMOHONAN RINGKAS */}
       {displayedRequests.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-1">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-8 text-center space-y-1">
           <FileText className="w-7 h-7 text-slate-300 mx-auto mb-2" />
           <p className="text-sm font-semibold text-slate-800">
             {listFilter === 'PENDING'
               ? 'Tidak ada permohonan yang menunggu tindakan Anda.'
               : 'Belum ada data permohonan.'}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[#475569]">
             Permohonan yang masuk sesuai kewenangan Anda akan tampil di sini.
           </p>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] divide-y divide-slate-100">
           {displayedRequests.map((req) => {
             const isApproved =
               req.statusPermohonan === 'DISETUJUI' || req.statusPermohonan === 'DIARSIPKAN';
@@ -1091,11 +1088,11 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                    <span className="font-semibold text-slate-900 text-sm">
+                    <span className="font-semibold text-[#0F172A] text-sm">
                       {req.namaPegawai}
                     </span>
                     <span className="text-slate-400">·</span>
-                    <span className="font-mono text-slate-500 tabular-nums">
+                    <span className="font-mono text-[#475569] tabular-nums">
                       {req.nomorPermohonan}
                     </span>
                     <span className="text-slate-400">·</span>
@@ -1104,7 +1101,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <div className="text-xs text-[#475569] flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-medium text-slate-800">
                       {req.jenisPermohonan} — {req.kategoriKeperluan}
                     </span>
@@ -1116,7 +1113,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     <span>{req.unit}</span>
                   </div>
 
-                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <div className="text-[11px] text-[#475569] flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span>
                       TTD Pemohon {hasValidSignature(req.ttdPemohonUrl) ? '✓' : '✗'}
                     </span>
@@ -1131,7 +1128,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     {req.namaPegawaiPengganti && req.namaPegawaiPengganti !== '-' && (
                       <>
                         <span>·</span>
-                        <span className="text-emerald-700">
+                        <span className="text-[#065F46]">
                           Badal: {req.namaPegawaiPengganti}
                         </span>
                       </>
@@ -1139,8 +1136,8 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                   </div>
 
                   {isAllSignaturesComplete && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 mt-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-medium">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 mt-1 rounded-xl bg-emerald-50 border border-emerald-200 text-[#065F46] text-[11px] font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                       <span>
                         Semua tanda tangan lengkap —{' '}
                         <strong className="font-semibold">
@@ -1156,7 +1153,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl transition-colors whitespace-nowrap"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Proses Atasan
@@ -1167,7 +1164,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenDecisionPanel(req, 'SETUJUI')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl transition-colors whitespace-nowrap"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Keputusan Mudir
@@ -1178,7 +1175,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleArchiveBySdm(req)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors whitespace-nowrap"
                     >
                       <Archive className="w-3.5 h-3.5" />
                       Arsipkan
@@ -1189,7 +1186,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShareMessageRequest(req)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#065F46] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap"
                     >
                       <MessageSquareShare className="w-3.5 h-3.5" />
                       WA
@@ -1199,7 +1196,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onPreviewOfficialPdf(req)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     Surat
@@ -1215,7 +1212,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                           'download'
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-white border border-emerald-200 hover:bg-emerald-50 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#065F46] bg-white border border-emerald-200 hover:bg-emerald-50 rounded-xl transition-colors whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" />
                       PDF
@@ -1226,7 +1223,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditRevisionRequest(req)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-xl transition-colors whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       Revisi
@@ -1237,7 +1234,7 @@ export const ApprovalWorkflowView: React.FC<ApprovalWorkflowViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onDeleteRequest(req)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-xl transition-colors whitespace-nowrap"
                       title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

@@ -214,12 +214,12 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
 
   if (!linkedEmployee) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-xl mx-auto text-center space-y-3">
-        <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
-        <h2 className="text-base font-bold text-slate-900">
+      <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-8 max-w-xl mx-auto text-center space-y-3">
+        <AlertCircle className="w-8 h-8 text-[#D97706] mx-auto" />
+        <h2 className="text-base font-semibold text-[#0F172A]">
           Profil Pegawai Belum Terhubung
         </h2>
-        <p className="text-xs text-slate-600 leading-relaxed">
+        <p className="text-xs text-[#475569] leading-relaxed">
           Akun <strong>{currentUser.namaPengguna}</strong> ({currentUser.idPegawai}) belum terdaftar di Master Data Pegawai. Hubungi Admin SDM untuk melengkapi data.
         </p>
       </div>
@@ -560,12 +560,12 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       <div>
-        <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+        <h1 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
           {editingRequest
             ? `Revisi Permohonan (${editingRequest.nomorPermohonan})`
             : 'Ajukan Izin / Cuti'}
         </h1>
-        <p className="text-xs text-slate-500 mt-0.5">
+        <p className="text-xs text-[#475569] mt-0.5">
           {linkedEmployee.namaLengkap} · NIP{' '}
           <span className="font-mono tabular-nums">{linkedEmployee.nip}</span> ·{' '}
           {linkedEmployee.jabatan} · {linkedEmployee.unit}
@@ -581,10 +581,10 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
 
       <form onSubmit={handleDirectSubmit} className="space-y-4">
         {/* Form Utama */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-5 sm:p-7 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
                 Jenis Permohonan
               </label>
               <select
@@ -594,7 +594,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                     e.target.value as 'Izin' | 'Cuti' | 'Izin Kondisional/Khusus'
                   )
                 }
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#065F46]"
               >
                 <option value="Izin">Izin</option>
                 <option value="Cuti">Cuti</option>
@@ -603,13 +603,13 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
                 Kategori Keperluan
               </label>
               <select
                 value={kategoriKeperluan}
                 onChange={(e) => setKategoriKeperluan(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#065F46]"
               >
                 {activePolicies.map((pol) => (
                   <option key={pol.idKategori} value={pol.namaKeperluan}>
@@ -621,20 +621,20 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
           </div>
 
           {selectedPolicy && (
-            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 flex flex-wrap gap-x-3 gap-y-1">
+            <div className="text-xs text-[#475569] bg-slate-50 border border-[#E2E8F0] rounded-xl px-3.5 py-2.5 flex flex-wrap gap-x-3 gap-y-1">
               <span>
-                Durasi: <strong className="text-slate-900">{selectedPolicy.durasi}</strong>
+                Durasi: <strong className="text-[#0F172A]">{selectedPolicy.durasi}</strong>
               </span>
               <span className="text-slate-300">·</span>
               <span>
-                Pengajuan: <strong className="text-slate-900">{selectedPolicy.minimalPengajuan}</strong>
+                Pengajuan: <strong className="text-[#0F172A]">{selectedPolicy.minimalPengajuan}</strong>
               </span>
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
                 Tanggal Mulai
               </label>
               <input
@@ -642,12 +642,12 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                 required
                 value={tanggalMulai}
                 onChange={(e) => setTanggalMulai(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#065F46]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
                 Tanggal Selesai
               </label>
               <input
@@ -655,25 +655,25 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                 required
                 value={tanggalSelesai}
                 onChange={(e) => setTanggalSelesai(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#065F46]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
                 Durasi Efektif
               </label>
               <input
                 type="text"
                 readOnly
                 value={calculatedJumlahHari}
-                className="w-full px-3 py-2 text-sm border border-slate-200 bg-slate-50 text-slate-900 font-semibold rounded-lg font-mono tabular-nums"
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] bg-slate-50 text-[#0F172A] font-semibold rounded-xl font-mono tabular-nums"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               Alasan Permohonan
             </label>
             <textarea
@@ -682,7 +682,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
               value={alasan}
               onChange={(e) => setAlasan(e.target.value)}
               placeholder="Tuliskan alasan izin atau cuti secara singkat dan jelas..."
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#065F46]"
             />
           </div>
 
@@ -691,7 +691,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
             <button
               type="button"
               onClick={() => setShowOptionalFields((prev) => !prev)}
-              className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5"
+              className="text-xs font-medium text-[#475569] hover:text-[#0F172A] inline-flex items-center gap-1.5"
             >
               {showOptionalFields ? (
                 <ChevronUp className="w-3.5 h-3.5" />
@@ -718,7 +718,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                           setNoWaPegawaiPengganti(emp.nomorTelepon);
                         }
                       }}
-                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                      className="w-full px-3 py-2 text-xs border border-[#E2E8F0] rounded-xl bg-white"
                     >
                       <option value="">-- Tidak Ada --</option>
                       {colleagueOptions.map((col) => (
@@ -737,7 +737,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                       value={noWaPegawaiPengganti}
                       onChange={(e) => setNoWaPegawaiPengganti(e.target.value)}
                       placeholder="08..."
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                      className="w-full px-3 py-2 text-xs font-mono border border-[#E2E8F0] rounded-xl bg-white"
                     />
                   </div>
                   <div>
@@ -749,7 +749,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                       value={catatanDelegasiTugas}
                       onChange={(e) => setCatatanDelegasiTugas(e.target.value)}
                       placeholder="Misal: Mengajar kelas VIII-A"
-                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                      className="w-full px-3 py-2 text-xs border border-[#E2E8F0] rounded-xl bg-white"
                     />
                   </div>
                 </div>
@@ -764,7 +764,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                       value={keteranganTambahan}
                       onChange={(e) => setKeteranganTambahan(e.target.value)}
                       placeholder="Opsional..."
-                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                      className="w-full px-3 py-2 text-xs border border-[#E2E8F0] rounded-xl"
                     />
                   </div>
                   <div>
@@ -772,12 +772,12 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                       Lampiran (Surat Dokter / Pendukung)
                     </label>
                     <div className="flex items-center gap-2">
-                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-200 whitespace-nowrap shrink-0">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-xl border border-[#E2E8F0] whitespace-nowrap shrink-0">
                         <FileText className="w-3.5 h-3.5" />
                         Pilih Berkas
                         <input type="file" onChange={handleAttachmentUpload} className="hidden" />
                       </label>
-                      <span className="text-xs text-slate-500 truncate">
+                      <span className="text-xs text-[#475569] truncate">
                         {lampiranName || 'Belum ada berkas'}
                       </span>
                     </div>
@@ -807,9 +807,9 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
             }}
           />
 
-          <div className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block font-medium text-slate-700 mb-1">
                 Atasan Langsung Penerima
               </label>
               <input
@@ -820,11 +820,11 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                     ? `${supervisorEmployee.namaLengkap} (${supervisorEmployee.jabatan})`
                     : `Atasan Langsung (${linkedEmployee.unit})`
                 }
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium"
+                className="w-full px-3 py-2 bg-slate-50 border border-[#E2E8F0] rounded-xl text-slate-800 font-medium"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block font-medium text-slate-700 mb-1">
                 Nomor WhatsApp Atasan Langsung
               </label>
               <div className="relative">
@@ -834,7 +834,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                   value={supervisorWaPhone}
                   onChange={(e) => setSupervisorWaPhone(e.target.value)}
                   placeholder="Kosongkan untuk pilih kontak di WA"
-                  className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full pl-8 pr-3 py-2 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#065F46]"
                 />
               </div>
             </div>
@@ -846,7 +846,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
           <button
             type="button"
             onClick={handleSaveAsDraft}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors"
           >
             <Save className="w-3.5 h-3.5" />
             Draft
@@ -855,10 +855,10 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
             type="button"
             disabled={!isApplicantSigned}
             onClick={handleOpenPreview}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium rounded-lg border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium rounded-xl border transition-colors ${
               isApplicantSigned
-                ? 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
-                : 'text-slate-400 bg-slate-50 border-slate-200 cursor-not-allowed'
+                ? 'text-slate-700 bg-white border-[#E2E8F0] hover:bg-slate-50'
+                : 'text-slate-400 bg-slate-50 border-[#E2E8F0] cursor-not-allowed'
             }`}
           >
             <Eye className="w-3.5 h-3.5" />
@@ -867,10 +867,10 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
           <button
             type="submit"
             disabled={!isApplicantSigned || isSubmitting}
-            className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-lg transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-xl transition-colors ${
               isApplicantSigned && !isSubmitting
-                ? 'text-white bg-emerald-700 hover:bg-emerald-800'
-                : 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
+                ? 'text-white bg-[#065F46] hover:bg-[#047857]'
+                : 'text-slate-400 bg-slate-100 border border-[#E2E8F0] cursor-not-allowed'
             }`}
           >
             {isSubmitting ? (
@@ -896,20 +896,20 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       {/* Modal Pratinjau A4 Opsional */}
       {showConfirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] max-w-3xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between shrink-0">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-semibold text-[#0F172A]">
                   Pratinjau Surat Permohonan (AIS-FRM-SEK.02.11)
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#475569]">
                   Periksa kembali surat sebelum dikirim ke WhatsApp Atasan Langsung.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowConfirmModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -917,8 +917,8 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
               {selectedSubstituteEmployee && (
-                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-emerald-900">
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#065F46]">
                     Pegawai Pengganti: <strong>{selectedSubstituteEmployee.namaLengkap}</strong>
                   </span>
                   <a
@@ -958,7 +958,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 font-semibold hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border border-emerald-300 text-[#065F46] font-semibold hover:bg-emerald-100"
                   >
                     <UserCheck className="w-3.5 h-3.5" />
                     Hubungi WA Badal
@@ -966,7 +966,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                 </div>
               )}
 
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <div className="bg-slate-50 border border-[#E2E8F0] rounded-xl p-3">
                 <OfficialLetterPaper
                   compact
                   employee={linkedEmployee}
@@ -1010,11 +1010,11 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+            <div className="px-5 py-3 bg-slate-50 border-t border-[#E2E8F0] flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowConfirmModal(false)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg"
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-100 rounded-xl"
               >
                 Kembali
               </button>
@@ -1022,9 +1022,9 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                 type="button"
                 disabled={!isApplicantSigned || isSubmitting}
                 onClick={() => void handleFinalSubmit()}
-                className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-1.5 ${
+                className={`px-4 py-2 text-xs font-semibold rounded-xl flex items-center gap-1.5 ${
                   isApplicantSigned && !isSubmitting
-                    ? 'text-white bg-emerald-700 hover:bg-emerald-800'
+                    ? 'text-white bg-[#065F46] hover:bg-[#047857]'
                     : 'text-slate-400 bg-slate-200 cursor-not-allowed'
                 }`}
               >

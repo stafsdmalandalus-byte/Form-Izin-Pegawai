@@ -187,247 +187,173 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Konfigurasi Database Otomatis, Backend Google Apps Script, & Log Sistem
-          </h2>
-          <p className="text-sm text-slate-600">
-            Pusat kendali fungsi <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5">setupDatabase()</code>, koneksi 2 arah Google Spreadsheet via GAS, dan kode produksi <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5">.gs</code>.
-          </p>
-        </div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+        <h2 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
+          Database &amp; Sheets
+        </h2>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl">
           <button
             type="button"
             onClick={() => setActiveTab('setup')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              activeTab === 'setup' ? 'bg-emerald-900 text-white' : 'text-slate-700'
+            className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              activeTab === 'setup' ? 'bg-white text-[#0F172A] shadow-2xs' : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
-            Koneksi GAS & Spreadsheet
+            Koneksi
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('sheets')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              activeTab === 'sheets' ? 'bg-emerald-900 text-white' : 'text-slate-700'
+            className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              activeTab === 'sheets' ? 'bg-white text-[#0F172A] shadow-2xs' : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
-            Inspeksi 9 Sheet & Log
+            Log &amp; Sheet
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('gas_code')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              activeTab === 'gas_code' ? 'bg-emerald-900 text-white' : 'text-slate-700'
+            className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              activeTab === 'gas_code' ? 'bg-white text-[#0F172A] shadow-2xs' : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
-            Source Code Backend (.gs)
+            Kode GAS
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('testing')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              activeTab === 'testing' ? 'bg-emerald-900 text-white' : 'text-slate-700'
+            className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              activeTab === 'testing' ? 'bg-white text-[#0F172A] shadow-2xs' : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
-            23 Pengujian Sistem
+            Pemeriksaan
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('panduan')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              activeTab === 'panduan' ? 'bg-emerald-900 text-white' : 'text-slate-700'
+            className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              activeTab === 'panduan' ? 'bg-white text-[#0F172A] shadow-2xs' : 'text-[#475569] hover:text-[#0F172A]'
             }`}
           >
-            Panduan Deployment
+            Panduan
           </button>
         </div>
       </div>
 
-      {/* BANNER UTAMA: PEMBUATAN SPREADSHEET 9 SHEET OTOMATIS TANPA CODING MANUAL */}
-      <div className="bg-emerald-950 text-white rounded-xl p-6 border border-emerald-800 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="space-y-1.5 max-w-2xl">
-          <div className="inline-flex items-center gap-2 text-xs font-mono font-semibold text-emerald-300">
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>DATABASE GOOGLE SPREADSHEET + PENGHUBUNG GAS (2 ARAH)</span>
-          </div>
-          <h3 className="text-lg font-bold">
-            Gunakan Google Spreadsheet untuk Seluruh Database & Hubungkan dengan GAS
-          </h3>
-          <p className="text-xs text-emerald-100/90 leading-relaxed">
-            Anda bisa mengisi & mengelola seluruh data langsung di <strong>Google Spreadsheet (9 Sheet)</strong> lalu menghubungkannya ke aplikasi ini menggunakan <strong>1 kode Google Apps Script (<code className="font-mono">AllInOne_Koneksi_Penuh.gs</code>)</strong>. Atau unduh file Excel 9 Sheet di samping lalu unggah ke Google Drive Anda.
-          </p>
+      {/* Ringkasan Cepat Aksi */}
+      <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="text-xs text-[#475569] min-w-0">
+          {firebaseUser ? (
+            <span>
+              <strong className="text-[#0F172A]">{firebaseUser.email}</strong>
+              {firestoreStats
+                ? ` · ${firestoreStats.directoryCount} pegawai · ${firestoreStats.requestCount} surat`
+                : ''}
+            </span>
+          ) : (
+            <span className="font-medium text-slate-700">
+              {serverGasStatus?.message || 'Firebase & Google Spreadsheet'}
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!firebaseUser ? (
+            <button
+              type="button"
+              onClick={() => onConnectGoogle && void onConnectGoogle()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl transition-colors whitespace-nowrap"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              Hubungkan Google
+            </button>
+          ) : isFirebaseAdmin ? (
+            <button
+              type="button"
+              disabled={isMigratingFirestore}
+              onClick={() => void handleMigrateToFirestore()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
+            >
+              {isMigratingFirestore ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UploadCloud className="w-3.5 h-3.5" />
+              )}
+              Sinkron Firestore
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => {
               setSelectedGasFile('AllInOne_Koneksi_Penuh.gs');
               setActiveTab('gas_code');
             }}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-lg transition-colors shadow-sm whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
           >
-            <Terminal className="w-4 h-4" />
-            Lihat 1 Kode Penghubung GAS (Siap Copy-Paste)
+            <Terminal className="w-3.5 h-3.5" />
+            Kode GAS
           </button>
+
           <button
             type="button"
             onClick={() => downloadFullDatabaseSpreadsheet(store)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border border-emerald-700 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
           >
-            <Download className="w-4 h-4" />
-            Unduh File Spreadsheet 9 Sheet (.xlsx)
+            <Download className="w-3.5 h-3.5" />
+            Backup Excel
           </button>
-        </div>
-      </div>
 
-      {/* KARTU DATABASE UTAMA REAL-TIME: FIREBASE FIRESTORE + AUTO-HISTORY SPREADSHEET */}
-      <div className="bg-white border border-emerald-200 rounded-xl p-5 space-y-3 shadow-2xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-              <Zap className="w-4 h-4" />
-              <span>DATABASE UTAMA REAL-TIME (FIREBASE FIRESTORE) + RIWAYAT SPREADSHEET</span>
-            </div>
-            <h3 className="text-base font-bold text-slate-900">
-              Respons Instan (&lt; 0,2 Detik) dengan Pencatatan History Otomatis ke Google Spreadsheet
-            </h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              {firebaseUser ? (
-                <>
-                  Terhubung sebagai <strong className="text-slate-900">{firebaseUser.email}</strong>
-                  {firestoreStats
-                    ? ` · ${firestoreStats.directoryCount} pegawai, ${firestoreStats.policyCount} ketentuan, ${firestoreStats.requestCount} surat izin tersimpan di Firestore.`
-                    : '.'}{' '}
-                  Setiap pengajuan dan persetujuan disimpan langsung ke Firestore lalu otomatis dikirim ke Google Spreadsheet sebagai riwayat arsip.
-                </>
-              ) : (
-                'Hubungkan akun Google Admin SDM (stafsdm.alandalus@gmail.com) untuk menyinkronkan data pegawai & riwayat ke Firebase Firestore agar aplikasi berjalan instan di semua HP.'
-              )}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!firebaseUser ? (
-              <button
-                type="button"
-                onClick={() => onConnectGoogle && void onConnectGoogle()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <Zap className="w-4 h-4" />
-                Hubungkan Google Admin SDM
-              </button>
-            ) : isFirebaseAdmin ? (
-              <button
-                type="button"
-                disabled={isMigratingFirestore}
-                onClick={() => void handleMigrateToFirestore()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-              >
-                {isMigratingFirestore ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Menyinkronkan ke Firestore...
-                  </>
-                ) : (
-                  <>
-                    <UploadCloud className="w-4 h-4" />
-                    Sinkronkan {store.MASTER_PEGAWAI.length} Pegawai &amp; Riwayat ke Firestore
-                  </>
-                )}
-              </button>
-            ) : (
-              <span className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
-                Mode Real-Time Firestore Aktif
-              </span>
-            )}
-          </div>
-        </div>
-
-        {firestoreNotice && (
-          <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-medium">
-            {firestoreNotice}
-          </div>
-        )}
-      </div>
-
-      {/* STATUS KONEKSI SERVER VERCEL <-> GOOGLE SPREADSHEET */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 text-emerald-700 shrink-0" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Sinkronisasi Otomatis Semua HP (Vercel ↔ Google Spreadsheet)
-            </h3>
-          </div>
-          <p className="text-xs text-slate-600">
-            {serverGasStatus?.message ||
-              'Pasang variabel GAS_WEB_APP_URL di Vercel Environment Variables agar setiap HP baru otomatis memuat seluruh daftar pegawai dari Google Spreadsheet.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {(gasUrlInput || store.status.gasWebAppUrl) && (
             <button
               type="button"
               onClick={handleCopyGasUrlForVercel}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl whitespace-nowrap"
             >
               {copiedGasUrl ? (
-                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                <Check className="w-3.5 h-3.5 text-[#065F46]" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
-              {copiedGasUrl ? 'URL GAS Tersalin' : 'Salin URL GAS untuk Vercel'}
+              {copiedGasUrl ? 'Tersalin' : 'Salin URL'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={loadServerGasStatus}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Cek Status
-          </button>
         </div>
       </div>
+
+      {firestoreNotice && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-medium">
+          {firestoreNotice}
+        </div>
+      )}
 
       {/* TAB 1: SETUP DATABASE OTOMATIS & KONEKSI GAS 2 ARAH */}
       {activeTab === 'setup' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Database className="w-5 h-5 text-emerald-900" />
-                <h3 className="text-base font-bold text-slate-900">
-                  Jembatan Koneksi Google Spreadsheet via Google Apps Script (GAS)
-                </h3>
-              </div>
-              <span className="text-xs font-semibold text-emerald-800">
-                Mode:{' '}
+          <div className="lg:col-span-2 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#0F172A]">
+                Google Apps Script Web App
+              </h3>
+              <span className="text-xs font-medium text-[#065F46]">
                 {store.status.connectionMode === 'FIRESTORE_HYBRID'
-                  ? 'FIREBASE FIRESTORE + RIWAYAT SPREADSHEET'
+                  ? 'Firestore + Sheets'
                   : store.status.connectionMode === 'GAS_CLOUD'
-                  ? 'TERHUBUNG KE GOOGLE SPREADSHEET (GAS)'
-                  : 'LOKAL / SIAP DIHUBUNGKAN'}
+                  ? 'Terhubung'
+                  : 'Lokal'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Tempelkan <strong>URL Web App Google Apps Script</strong> (<code className="font-mono">https://script.google.com/macros/s/.../exec</code>) dari Google Spreadsheet Anda di bawah ini. Setelah terhubung, semua data yang Anda isi di Google Spreadsheet (<code className="font-mono">MASTER_PEGAWAI</code>, <code className="font-mono">USERS</code>, <code className="font-mono">KETENTUAN_IZIN_CUTI</code>, dll.) dapat langsung ditarik ke aplikasi, dan setiap permohonan/persetujuan baru di aplikasi otomatis dikirim kembali ke Google Spreadsheet Anda.
-            </p>
-
             {setupMessage && (
-              <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs font-medium">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs font-medium">
                 {setupMessage}
               </div>
             )}
 
             <form onSubmit={handleRunSetupDatabase} className="space-y-4 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-medium text-slate-700 mb-1">
                   URL Google Apps Script Web App Deployment (<code className="font-mono">.../exec</code>)
                 </label>
                 <input
@@ -435,7 +361,7 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                   value={gasUrlInput}
                   onChange={(e) => setGasUrlInput(e.target.value)}
                   placeholder="https://script.google.com/macros/s/AKfycb.../exec"
-                  className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
+                  className="w-full px-3 py-2 border border-[#E2E8F0] rounded font-mono"
                 />
               </div>
 
@@ -444,7 +370,7 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                   type="button"
                   disabled={isSyncingGas}
                   onClick={handlePullFromGas}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 rounded-md"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] disabled:opacity-50 rounded-xl"
                 >
                   <RefreshCw className={`w-4 h-4 ${isSyncingGas ? 'animate-spin' : ''}`} />
                   Tarik Semua Data dari Google Spreadsheet (Pull 9 Sheet)
@@ -454,7 +380,7 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                   type="button"
                   disabled={isSyncingGas}
                   onClick={handlePushToGas}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 disabled:opacity-50 rounded-md"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 disabled:opacity-50 rounded-xl"
                 >
                   <UploadCloud className="w-4 h-4" />
                   Kirim Data Aplikasi ke Google Spreadsheet (Push 9 Sheet)
@@ -462,65 +388,65 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
 
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl"
                 >
                   <Play className="w-4 h-4" />
                   Simpan Konfigurasi
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-slate-200">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-[#E2E8F0]">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-medium text-slate-700 mb-1">
                     SPREADSHEET_ID (Opsional)
                   </label>
                   <input
                     type="text"
                     value={spreadsheetIdInput}
                     onChange={(e) => setSpreadsheetIdInput(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
+                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-medium text-slate-700 mb-1">
                     DOC_FOLDER_ID (Folder Dokumen Drive)
                   </label>
                   <input
                     type="text"
                     value={docFolderInput}
                     onChange={(e) => setDocFolderInput(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
+                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-medium text-slate-700 mb-1">
                     SIG_FOLDER_ID (Folder Tanda Tangan PNG)
                   </label>
                   <input
                     type="text"
                     value={sigFolderInput}
                     onChange={(e) => setSigFolderInput(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
+                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-medium text-slate-700 mb-1">
                     PDF_FOLDER_ID (Folder Arsip PDF Resmi)
                   </label>
                   <input
                     type="text"
                     value={pdfFolderInput}
                     onChange={(e) => setPdfFolderInput(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded font-mono"
+                    className="w-full px-3 py-2 border border-[#E2E8F0] rounded font-mono"
                   />
                 </div>
               </div>
             </form>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3 text-xs">
-            <div className="flex items-center gap-2 font-bold text-slate-900">
-              <FolderGit2 className="w-4 h-4 text-emerald-900" />
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-5 space-y-3 text-xs">
+            <div className="flex items-center gap-2 font-bold text-[#0F172A]">
+              <FolderGit2 className="w-4 h-4 text-[#065F46]" />
               <span>9 Sheet Otomatis pada Database</span>
             </div>
             <ul className="divide-y divide-slate-200">
@@ -529,7 +455,7 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                   <span className="font-mono font-semibold text-slate-800">
                     {i + 1}. {sName}
                   </span>
-                  <span className="text-emerald-700 font-medium">
+                  <span className="text-[#065F46] font-medium">
                     {SHEET_HEADERS[sName]?.length || 0} Kolom
                   </span>
                 </li>
@@ -550,8 +476,8 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                 onClick={() => setSelectedSheetInspector(sName)}
                 className={`px-3 py-1.5 text-xs font-mono font-semibold rounded border ${
                   selectedSheetInspector === sName
-                    ? 'bg-emerald-900 text-white border-emerald-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-[#065F46] text-white border-[#065F46]'
+                    : 'bg-white text-slate-700 border-[#E2E8F0] hover:bg-slate-50'
                 }`}
               >
                 {sName}
@@ -559,15 +485,15 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
             ))}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900 font-mono">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-5 space-y-3">
+            <h3 className="text-sm font-semibold text-[#0F172A] font-mono">
               Sheet: {selectedSheetInspector} — Struktur Kolom Resmi
             </h3>
             <div className="flex flex-wrap gap-2">
               {SHEET_HEADERS[selectedSheetInspector]?.map((col, idx) => (
                 <span
                   key={col}
-                  className="px-2.5 py-1 text-xs font-mono bg-slate-100 text-slate-800 rounded border border-slate-200"
+                  className="px-2.5 py-1 text-xs font-mono bg-slate-100 text-slate-800 rounded border border-[#E2E8F0]"
                 >
                   {idx + 1}. {col}
                 </span>
@@ -576,19 +502,19 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
           </div>
 
           {/* Tampilkan Tabel Log Aktivitas Real-Time */}
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#0F172A]">
                 Rekam Jejak Audit Sistem (Sheet LOG_AKTIVITAS)
               </h3>
-              <span className="text-xs font-mono text-slate-500">
+              <span className="text-xs font-mono text-[#475569]">
                 Total: {store.LOG_AKTIVITAS.length} Log
               </span>
             </div>
             <div className="overflow-x-auto max-h-96">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
+                  <tr className="bg-slate-50 border-b border-[#E2E8F0] text-slate-700">
                     <th className="py-2.5 px-3">ID Log</th>
                     <th className="py-2.5 px-3">Waktu Aktivitas</th>
                     <th className="py-2.5 px-3">Nama Pengguna</th>
@@ -602,13 +528,13 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                   {store.LOG_AKTIVITAS.map((log) => (
                     <tr key={log.idLog} className="hover:bg-slate-50">
                       <td className="py-2 px-3 font-mono font-semibold">{log.idLog}</td>
-                      <td className="py-2 px-3 font-mono text-slate-500 tabular-nums">
+                      <td className="py-2 px-3 font-mono text-[#475569] tabular-nums">
                         {log.waktuAktivitas}
                       </td>
-                      <td className="py-2 px-3 font-medium text-slate-900">{log.namaPengguna}</td>
-                      <td className="py-2 px-3 font-mono text-emerald-900">{log.modul}</td>
+                      <td className="py-2 px-3 font-medium text-[#0F172A]">{log.namaPengguna}</td>
+                      <td className="py-2 px-3 font-mono text-[#065F46]">{log.modul}</td>
                       <td className="py-2 px-3 font-mono font-semibold">{log.aktivitas}</td>
-                      <td className="py-2 px-3 font-mono text-slate-600">{log.idReferensi}</td>
+                      <td className="py-2 px-3 font-mono text-[#475569]">{log.idReferensi}</td>
                       <td className="py-2 px-3 text-slate-700">{log.keterangan}</td>
                     </tr>
                   ))}
@@ -622,9 +548,9 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
       {/* TAB 3: SOURCE CODE GOOGLE APPS SCRIPT (.GS) LENGKAP */}
       {activeTab === 'gas_code' && (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 pb-2 border-b border-slate-200">
-              <Terminal className="w-4 h-4 text-emerald-900" />
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A] pb-2 border-b border-[#E2E8F0]">
+              <Terminal className="w-4 h-4 text-[#065F46]" />
               <span>Daftar File Backend (.gs)</span>
             </div>
             {GAS_BACKEND_MODULES.map((mod) => (
@@ -632,16 +558,16 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
                 key={mod.filename}
                 type="button"
                 onClick={() => setSelectedGasFile(mod.filename)}
-                className={`w-full text-left px-3 py-2.5 rounded-md text-xs transition-colors ${
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs transition-colors ${
                   selectedGasFile === mod.filename
-                    ? 'bg-emerald-900 text-white font-semibold'
+                    ? 'bg-[#065F46] text-white font-semibold'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 <div className="font-mono">{mod.filename}</div>
                 <div
                   className={`text-[11px] truncate ${
-                    selectedGasFile === mod.filename ? 'text-emerald-200' : 'text-slate-500'
+                    selectedGasFile === mod.filename ? 'text-emerald-200' : 'text-[#475569]'
                   }`}
                 >
                   {mod.title}
@@ -650,10 +576,10 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
             ))}
           </div>
 
-          <div className="lg:col-span-3 bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
+          <div className="lg:col-span-3 bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] overflow-hidden flex flex-col">
             <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-mono font-bold text-emerald-400">
+                <h3 className="text-sm font-mono font-semibold text-emerald-400">
                   {activeGasModule.filename}
                 </h3>
                 <p className="text-xs text-slate-300">{activeGasModule.description}</p>
@@ -661,7 +587,7 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
               <button
                 type="button"
                 onClick={() => handleCopyCode(activeGasModule.filename, activeGasModule.code)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white rounded"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#065F46] hover:bg-[#047857] text-white rounded"
               >
                 {copiedFile === activeGasModule.filename ? (
                   <>
@@ -685,10 +611,10 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
 
       {/* TAB 4: 23 SKENARIO PENGUJIAN SISTEM (Bagian T) */}
       {activeTab === 'testing' && (
-        <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-6 space-y-4">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-emerald-900" />
-            <h3 className="text-base font-bold text-slate-900">
+            <ShieldCheck className="w-5 h-5 text-[#065F46]" />
+            <h3 className="text-base font-semibold text-[#0F172A]">
               Daftar Periksa 23 Skenario Pengujian Sistem (Bagian T)
             </h3>
           </div>
@@ -696,13 +622,13 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
             {testScenarios.map((t) => (
               <div
                 key={t.no}
-                className="p-3 rounded border border-slate-200 bg-slate-50 flex items-center justify-between"
+                className="p-3 rounded border border-[#E2E8F0] bg-slate-50 flex items-center justify-between"
               >
                 <span className="font-medium text-slate-800">
                   <strong className="font-mono mr-1.5">{t.no}.</strong>
                   {t.name}
                 </span>
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-800 shrink-0 ml-2">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#065F46] shrink-0 ml-2">
                   <CheckCircle2 className="w-4 h-4" />
                   Terverifikasi
                 </span>
@@ -714,16 +640,16 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
 
       {/* TAB 5: PANDUAN INSTALASI, KONFIGURASI OTENTIKASI GAS, & DEPLOYMENT (Bagian H & V) */}
       {activeTab === 'panduan' && (
-        <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5 text-xs leading-relaxed text-slate-700">
-          <div className="flex items-center gap-2 text-slate-900">
-            <BookOpen className="w-5 h-5 text-emerald-900" />
-            <h3 className="text-base font-bold">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-6 space-y-5 text-xs leading-relaxed text-slate-700">
+          <div className="flex items-center gap-2 text-[#0F172A]">
+            <BookOpen className="w-5 h-5 text-[#065F46]" />
+            <h3 className="text-base font-semibold">
               Dokumentasi Instalasi, Batasan Autentikasi Google Apps Script, & Panduan Deployment
             </h3>
           </div>
 
           <div className="space-y-2">
-            <h4 className="font-bold text-sm text-slate-900">
+            <h4 className="font-semibold text-sm text-[#0F172A]">
               1. Langkah Deployment Backend Google Apps Script & Pembuatan Database Otomatis
             </h4>
             <ol className="list-decimal list-inside space-y-1">
@@ -746,7 +672,7 @@ export const SystemDatabaseBackendView: React.FC<SystemDatabaseBackendViewProps>
           </div>
 
           <div className="space-y-2">
-            <h4 className="font-bold text-sm text-slate-900">
+            <h4 className="font-semibold text-sm text-[#0F172A]">
               2. Penjelasan Batasan Autentikasi Google Apps Script & Konfigurasi Identitas (Bagian H)
             </h4>
             <ul className="list-disc list-inside space-y-1">

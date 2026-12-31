@@ -251,9 +251,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const getStatusTextClass = (status: string) => {
-    if (status === 'DISETUJUI' || status === 'DIARSIPKAN') return 'text-emerald-700';
+    if (status === 'DISETUJUI' || status === 'DIARSIPKAN') return 'text-[#065F46]';
     if (status.includes('DITOLAK')) return 'text-red-600';
-    if (status.includes('REVISI')) return 'text-amber-700';
+    if (status.includes('REVISI')) return 'text-[#D97706]';
     return 'text-slate-700';
   };
 
@@ -266,51 +266,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Header Ringkas */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+          <h1 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
             {currentUser.namaPengguna}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-[#475569] mt-0.5">
             {actorRole} · {currentUser.unit} · NIP{' '}
             <span className="font-mono tabular-nums text-slate-700">{currentUser.idPegawai}</span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isAdminSdm && onRefreshData && (
+          {isAdminSdm && (
             <button
               type="button"
-              onClick={onRefreshData}
-              disabled={isSyncing}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+              onClick={() => downloadFullDatabaseSpreadsheet(store)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-emerald-700 ${isSyncing ? 'animate-spin' : ''}`} />
-              {isSyncing ? 'Menyinkron...' : 'Segarkan Surat'}
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#065F46]" />
+              Ekspor Excel
             </button>
-          )}
-          {isAdminSdm && (
-            <>
-              <button
-                type="button"
-                onClick={onNavigateMasterPegawai}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <Users className="w-3.5 h-3.5 text-slate-500" />
-                Pegawai ({store.MASTER_PEGAWAI.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => downloadFullDatabaseSpreadsheet(store)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                Ekspor Excel
-              </button>
-            </>
           )}
           <button
             type="button"
             onClick={onNavigateNewRequest}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             Ajukan Izin / Cuti
@@ -319,22 +298,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Ringkasan Angka (1 Strip Minimalis) */}
-      <div className="bg-white border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-        <div className="p-4">
-          <div className="text-xs text-slate-500">Total Surat</div>
-          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
+      <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+        <div className="p-5 sm:p-6">
+          <div className="text-xs font-medium text-[#475569]">Total Surat</div>
+          <div className="text-2xl font-semibold text-[#0F172A] font-mono tabular-nums mt-1.5">
             {stats.totalPengajuan}
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">
+        <div className="p-5 sm:p-6">
+          <div className="text-xs font-medium text-[#475569]">
             {actorRole === 'ATASAN LANGSUNG'
               ? 'Menunggu Atasan'
               : actorRole === 'MUDIR UNIT'
               ? 'Menunggu Mudir'
               : 'Menunggu TTD'}
           </div>
-          <div className="text-2xl font-bold text-amber-600 font-mono tabular-nums mt-1">
+          <div className="text-2xl font-semibold text-[#D97706] font-mono tabular-nums mt-1.5">
             {actorRole === 'ATASAN LANGSUNG'
               ? stats.menungguAtasan
               : actorRole === 'MUDIR UNIT'
@@ -342,15 +321,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               : stats.menungguTotal}
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">Disetujui / TTD Lengkap</div>
-          <div className="text-2xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
+        <div className="p-5 sm:p-6">
+          <div className="text-xs font-medium text-[#475569]">Disetujui / TTD Lengkap</div>
+          <div className="text-2xl font-semibold text-[#065F46] font-mono tabular-nums mt-1.5">
             {stats.disetujui}
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-slate-500">Revisi / Ditolak</div>
-          <div className="text-2xl font-bold text-slate-700 font-mono tabular-nums mt-1">
+        <div className="p-5 sm:p-6">
+          <div className="text-xs font-medium text-[#475569]">Revisi / Ditolak</div>
+          <div className="text-2xl font-semibold text-[#475569] font-mono tabular-nums mt-1.5">
             {stats.perluRevisi + stats.ditolak}
           </div>
         </div>
@@ -358,17 +337,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Filter & Grafik Khusus Admin SDM (Terlipat secara default) */}
       {isAdminSdm && (
-        <div className="bg-white border border-slate-200 rounded-xl">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
           <button
             type="button"
             onClick={() => setShowAdminTools((prev) => !prev)}
             className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl transition-colors"
           >
             <span className="inline-flex items-center gap-2">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#475569]" />
               Filter Lanjutan &amp; Grafik Rekap SDM
               {hasActiveFilter && (
-                <span className="text-emerald-700 font-medium">· Filter aktif</span>
+                <span className="text-[#065F46] font-medium">· Filter aktif</span>
               )}
             </span>
             {showAdminTools ? (
@@ -382,20 +361,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Tanggal</label>
+                  <label className="block text-[11px] text-[#475569] mb-1">Tanggal</label>
                   <input
                     type="date"
                     value={filterDate}
                     onChange={(e) => setFilterDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono bg-white text-slate-800"
+                    className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl font-mono bg-white text-slate-800"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Bulan</label>
+                  <label className="block text-[11px] text-[#475569] mb-1">Bulan</label>
                   <select
                     value={filterMonth}
                     onChange={(e) => setFilterMonth(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800"
+                    className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl bg-white text-slate-800"
                   >
                     <option value="SEMUA">Semua</option>
                     <option value="01">Januari</option>
@@ -413,11 +392,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Tahun</label>
+                  <label className="block text-[11px] text-[#475569] mb-1">Tahun</label>
                   <select
                     value={filterYear}
                     onChange={(e) => setFilterYear(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800"
+                    className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl bg-white text-slate-800"
                   >
                     <option value="SEMUA">Semua</option>
                     <option value="2026">2026</option>
@@ -425,11 +404,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Bidang</label>
+                  <label className="block text-[11px] text-[#475569] mb-1">Bidang</label>
                   <select
                     value={filterBidang}
                     onChange={(e) => setFilterBidang(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800"
+                    className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl bg-white text-slate-800"
                   >
                     <option value="SEMUA">Semua</option>
                     {bidangOptions.map((b) => (
@@ -440,11 +419,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Unit</label>
+                  <label className="block text-[11px] text-[#475569] mb-1">Unit</label>
                   <select
                     value={filterUnit}
                     onChange={(e) => setFilterUnit(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800"
+                    className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl bg-white text-slate-800"
                   >
                     <option value="SEMUA">Semua</option>
                     {unitOptions.map((u) => (
@@ -455,11 +434,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Jenis</label>
+                  <label className="block text-[11px] text-[#475569] mb-1">Jenis</label>
                   <select
                     value={filterJenis}
                     onChange={(e) => setFilterJenis(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800"
+                    className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl bg-white text-slate-800"
                   >
                     <option value="SEMUA">Semua</option>
                     <option value="Izin">Izin</option>
@@ -468,11 +447,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">Status</label>
+                  <label className="block text-[11px] text-[#475569] mb-1">Status</label>
                   <select
                     value={filterStatus}
                     onChange={(e) => setFilterStatus(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-800"
+                    className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl bg-white text-slate-800"
                   >
                     <option value="SEMUA">Semua</option>
                     <option value="MENUNGGU PERSETUJUAN ATASAN">Menunggu Atasan</option>
@@ -492,7 +471,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="text-xs font-semibold text-emerald-700 hover:underline"
+                    className="text-xs font-semibold text-[#065F46] hover:underline"
                   >
                     Reset Filter
                   </button>
@@ -510,7 +489,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     const heightPct = Math.max(8, Math.round((m.count / maxVal) * 100));
                     return (
                       <div key={m.code} className="flex flex-col items-center gap-1 h-full justify-end">
-                        <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                        <span className="text-[10px] font-mono text-[#475569] tabular-nums">
                           {m.count > 0 ? m.count : ''}
                         </span>
                         <div
@@ -525,7 +504,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <div className="grid grid-cols-12 gap-1.5 pt-1 text-center">
                   {monthlyChartData.map((m) => (
-                    <span key={m.code} className="text-[10px] text-slate-500">
+                    <span key={m.code} className="text-[10px] text-[#475569]">
                       {m.label}
                     </span>
                   ))}
@@ -539,25 +518,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Daftar Seluruh Surat & Update TTD */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="text-sm font-semibold text-slate-900">
+          <div className="text-sm font-semibold text-[#0F172A]">
             {actorRole === 'PEGAWAI' || dashboardScope === 'MINE'
-              ? 'Riwayat Pengajuan Saya'
-              : 'Semua Surat Izin & Cuti + Update TTD'}
-            <span className="text-xs font-normal text-slate-500 ml-2 font-mono tabular-nums">
-              ({filteredRequests.length})
+              ? 'Pengajuan Saya'
+              : 'Daftar Surat'}
+            <span className="text-xs font-normal text-[#475569] ml-2 font-mono tabular-nums">
+              {filteredRequests.length}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {actorRole !== 'PEGAWAI' && (
-              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+              <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setDashboardScope('ALL')}
-                  className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                  className={`px-3 py-1 rounded-xl font-medium transition-colors ${
                     dashboardScope === 'ALL'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#0F172A] shadow-2xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
                   Semua ({allRoleRequests.length})
@@ -565,10 +544,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setDashboardScope('MINE')}
-                  className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                  className={`px-3 py-1 rounded-xl font-medium transition-colors ${
                     dashboardScope === 'MINE'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#0F172A] shadow-2xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
                   Saya ({myOwnRequests.length})
@@ -588,7 +567,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama pegawai / nomor surat..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] focus:outline-none focus:ring-2 focus:ring-[#065F46]"
               />
             </div>
 
@@ -596,10 +575,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTtdFilter('SEMUA')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                className={`px-2.5 py-1 rounded-xl font-medium transition-colors ${
                   ttdFilter === 'SEMUA'
                     ? 'bg-slate-900 text-white'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    : 'bg-white border border-[#E2E8F0] text-[#475569] hover:bg-slate-50'
                 }`}
               >
                 Semua ({ttdCounts.total})
@@ -607,10 +586,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTtdFilter('TTD_LENGKAP')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                className={`px-2.5 py-1 rounded-xl font-medium transition-colors ${
                   ttdFilter === 'TTD_LENGKAP'
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    ? 'bg-[#065F46] text-white'
+                    : 'bg-white border border-[#E2E8F0] text-[#475569] hover:bg-slate-50'
                 }`}
               >
                 TTD Lengkap ({ttdCounts.lengkap})
@@ -618,10 +597,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTtdFilter('MENUNGGU_TTD')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                className={`px-2.5 py-1 rounded-xl font-medium transition-colors ${
                   ttdFilter === 'MENUNGGU_TTD'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    ? 'bg-[#D97706] text-white'
+                    : 'bg-white border border-[#E2E8F0] text-[#475569] hover:bg-slate-50'
                 }`}
               >
                 Proses TTD ({ttdCounts.menunggu})
@@ -630,10 +609,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setTtdFilter('REVISI_TOLAK')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded-xl font-medium transition-colors ${
                     ttdFilter === 'REVISI_TOLAK'
                       ? 'bg-red-600 text-white'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                      : 'bg-white border border-[#E2E8F0] text-[#475569] hover:bg-slate-50'
                   }`}
                 >
                   Revisi/Ditolak ({ttdCounts.revisiTolak})
@@ -644,22 +623,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
 
         {filteredRequests.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-8 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-800">
               {hasActiveFilter
-                ? 'Tidak ada surat yang cocok dengan filter.'
-                : 'Belum ada data permohonan izin atau cuti.'}
-            </p>
-            <p className="text-xs text-slate-500">
-              {hasActiveFilter
-                ? 'Ubah pencarian atau reset filter untuk melihat semua surat.'
-                : 'Mulai ajukan permohonan baru melalui tombol di bawah ini.'}
+                ? 'Tidak ada hasil yang cocok'
+                : 'Belum ada permohonan'}
             </p>
             {hasActiveFilter ? (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors"
               >
                 Reset Filter
               </button>
@@ -667,7 +641,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onNavigateNewRequest}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 Ajukan Izin / Cuti
@@ -675,7 +649,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] divide-y divide-slate-100">
             {filteredRequests.map((req) => {
               const isMine = isRequestOwnedByUser(req, currentUser, store);
               const isApproved =
@@ -689,16 +663,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               return (
                 <div
                   key={req.idPermohonan}
-                  className="p-4 space-y-3 hover:bg-slate-50/60 transition-colors"
+                  className="p-5 sm:p-6 space-y-3.5 hover:bg-slate-50/60 transition-colors"
                 >
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                        <span className="font-semibold text-slate-900 text-sm">
+                        <span className="font-semibold text-[#0F172A] text-sm">
                           {req.namaPegawai}
                         </span>
                         <span className="text-slate-400">·</span>
-                        <span className="font-mono text-slate-500 tabular-nums">
+                        <span className="font-mono text-[#475569] tabular-nums">
                           {req.nomorPermohonan}
                         </span>
                         <span className="text-slate-400">·</span>
@@ -707,7 +681,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </span>
                       </div>
 
-                      <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <div className="text-xs text-[#475569] flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-medium text-slate-800">
                           {req.jenisPermohonan} — {req.kategoriKeperluan}
                         </span>
@@ -716,19 +690,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
                         </span>
                         <span className="text-slate-400">·</span>
-                        <span className="text-slate-500">
+                        <span className="text-[#475569]">
                           {req.bidang} / {req.unit}
                         </span>
                       </div>
 
-                      <p className="text-xs text-slate-500 line-clamp-2">{req.alasan}</p>
+                      <p className="text-xs text-[#475569] line-clamp-2">{req.alasan}</p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => onPreviewOfficialPdf(req)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         Lihat Surat
@@ -739,7 +713,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => generateOfficialLeavePDF(req, emp, 'download')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#065F46] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap"
                           >
                             <Download className="w-3.5 h-3.5" />
                             PDF
@@ -747,7 +721,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => generateOfficialLeaveWord(req, emp)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
                           >
                             <FileText className="w-3.5 h-3.5" />
                             Word
@@ -759,7 +733,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setShareMessageRequestId(req.idPermohonan)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl transition-colors whitespace-nowrap"
                         >
                           <MessageSquareShare className="w-3.5 h-3.5" />
                           WA
@@ -773,7 +747,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onEditRevisionRequest(req)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-xl transition-colors whitespace-nowrap"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             Revisi
@@ -784,7 +758,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onDeleteRequest(req)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-xl transition-colors whitespace-nowrap"
                           title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -796,17 +770,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                   {/* Strip Update Tanda Tangan Live (Pemohon · Atasan · Mudir) */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 font-semibold text-slate-700">
                           {hasPemohonSig ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                           ) : (
                             <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           )}
                           <span>TTD Pemohon</span>
                         </div>
-                        <div className="text-slate-500 truncate mt-0.5">
+                        <div className="text-[#475569] truncate mt-0.5">
                           {hasPemohonSig
                             ? req.waktuTtdPemohon || req.tanggalPengajuan
                             : 'Belum TTD'}
@@ -816,24 +790,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <img
                           src={req.ttdPemohonUrl}
                           alt="TTD Pemohon"
-                          className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-1 shrink-0"
+                          className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-1 shrink-0"
                         />
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 font-semibold text-slate-700">
                           {hasAtasanSig ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                           ) : (
-                            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <Clock className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
                           )}
                           <span className="truncate">
                             TTD Atasan{req.namaAtasan ? ` · ${req.namaAtasan}` : ''}
                           </span>
                         </div>
-                        <div className="text-slate-500 truncate mt-0.5">
+                        <div className="text-[#475569] truncate mt-0.5">
                           {hasAtasanSig
                             ? req.waktuTtdAtasan || 'Sudah TTD'
                             : req.statusAtasan}
@@ -843,16 +817,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <img
                           src={req.ttdAtasanUrl}
                           alt="TTD Atasan"
-                          className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-1 shrink-0"
+                          className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-1 shrink-0"
                         />
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 font-semibold text-slate-700">
                           {hasMudirSig ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                           ) : (
                             <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           )}
@@ -860,7 +834,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             TTD Mudir{req.namaMudir ? ` · ${req.namaMudir}` : ''}
                           </span>
                         </div>
-                        <div className="text-slate-500 truncate mt-0.5">
+                        <div className="text-[#475569] truncate mt-0.5">
                           {hasMudirSig
                             ? req.waktuTtdMudir || req.tanggalDisetujui || 'Sudah TTD'
                             : req.statusMudir}
@@ -870,30 +844,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <img
                           src={req.ttdMudirUrl}
                           alt="TTD Mudir"
-                          className="h-7 w-16 object-contain bg-white border border-slate-200 rounded px-1 shrink-0"
+                          className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-1 shrink-0"
                         />
                       )}
                     </div>
                   </div>
 
                   {isAllSignaturesComplete && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
-                      <div className="flex items-center gap-2 font-medium">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                        <span>
-                          Semua tanda tangan sudah lengkap.{' '}
-                          <strong className="font-semibold">
-                            Silakan download surat izin &amp; upload di ESSA.
-                          </strong>
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                      <span className="inline-flex items-center gap-1.5 text-[#065F46] font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        Tanda tangan lengkap
+                      </span>
                       <button
                         type="button"
                         onClick={() => generateOfficialLeavePDF(req, emp, 'download')}
-                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#065F46] hover:text-[#065F46] whitespace-nowrap shrink-0"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        Download Surat Izin
+                        Unduh PDF
                       </button>
                     </div>
                   )}
