@@ -20,9 +20,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'SIM Izin & Cuti Al-Andalus',
-          short_name: 'Al-Andalus',
-          description: 'Aplikasi permohonan izin dan cuti pegawai Pesantren Islam Internasional Al-Andalus.',
+          name: 'Form Izin',
+          short_name: 'Form Izin',
+          description: 'Aplikasi Form Izin & Cuti Pegawai Pesantren Islam Internasional Al-Andalus.',
           theme_color: '#065F46',
           background_color: '#f8fafc',
           display: 'standalone',

@@ -351,21 +351,26 @@ export const ShareMessageModal: React.FC<ShareMessageModalProps> = ({
             Lampirkan PDF Surat + Buka WA
           </button>
 
-          <button
-            type="button"
-            disabled={isSendLocked}
-            onClick={handleOpenWhatsApp}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl transition-colors ${
-              isSendLocked
-                ? 'text-slate-400 bg-slate-200 border border-[#E2E8F0] cursor-not-allowed'
-                : 'text-white bg-[#25D366] hover:bg-[#1da851] shadow-2xs'
-            }`}
-          >
-            {isSendLocked ? <Lock className="w-4 h-4" /> : <ExternalLink className="w-4 h-4" />}
-            {isSendLocked
-              ? 'Terkunci (Belum Lengkap TTD)'
-              : `Kirim Pesan WA ke ${targetRole === 'ATASAN LANGSUNG' ? 'Atasan Langsung' : 'Mudir'}`}
-          </button>
+          {isSendLocked ? (
+            <button
+              type="button"
+              disabled
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl text-slate-400 bg-slate-200 border border-[#E2E8F0] cursor-not-allowed"
+            >
+              <Lock className="w-4 h-4" />
+              Terkunci (Belum Lengkap TTD)
+            </button>
+          ) : (
+            <a
+              href={formatWhatsAppUrl(customPhone, messageText)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl transition-colors text-white bg-[#25D366] hover:bg-[#1da851] shadow-2xs"
+            >
+              <ExternalLink className="w-4 h-4" />
+              {`Kirim Pesan WA ke ${targetRole === 'ATASAN LANGSUNG' ? 'Atasan Langsung' : 'Mudir'}`}
+            </a>
+          )}
         </div>
       </div>
     </div>

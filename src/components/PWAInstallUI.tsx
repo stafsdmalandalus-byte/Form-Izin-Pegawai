@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Download, Share, PlusSquare, X, Maximize2, WifiOff } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { AL_ANDALUS_LOGO_PATH } from '../utils/pdfGenerator';
 
 export const PWAInstallButton: React.FC<{ variant?: 'compact' | 'sidebar' | 'beranda' | 'menu' }> = ({
   variant = 'compact',
@@ -89,17 +88,16 @@ export const PWAInstallPromptBanner: React.FC = () => {
     <>
       <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] lg:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:w-[360px] z-40 bg-white border border-[#E2E8F0] rounded-2xl shadow-lg p-3.5 flex items-center gap-3">
         <img
-          src={AL_ANDALUS_LOGO_PATH}
-          alt="Logo Al-Andalus"
-          referrerPolicy="no-referrer"
-          className="w-10 h-10 object-contain rounded-xl bg-slate-50 p-1.5 border border-slate-100 shrink-0"
+          src="/pwa-192x192.png"
+          alt="Logo Form Izin"
+          className="w-10 h-10 object-contain rounded-xl bg-white p-1 border border-slate-200 shrink-0"
         />
         <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold text-[#0F172A] truncate">
-            SIM Izin &amp; Cuti Al-Andalus
+            Form Izin
           </div>
           <div className="text-[11px] text-[#475569] truncate">
-            Install agar tampil penuh seperti aplikasi
+            Al-Andalus · Install ke layar utama
           </div>
         </div>
         <button
@@ -173,12 +171,11 @@ const InstallGuideModal: React.FC<{ isIOS: boolean; onClose: () => void }> = ({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <img
-            src={AL_ANDALUS_LOGO_PATH}
-            alt="Logo Al-Andalus"
-            referrerPolicy="no-referrer"
-            className="w-8 h-8 object-contain"
+            src="/pwa-192x192.png"
+            alt="Logo Form Izin"
+            className="w-8 h-8 object-contain rounded-lg border border-slate-200 bg-white p-0.5"
           />
-          <h3 className="text-sm font-semibold text-[#0F172A]">Install Aplikasi</h3>
+          <h3 className="text-sm font-semibold text-[#0F172A]">Install Form Izin</h3>
         </div>
         <button
           type="button"
@@ -205,7 +202,7 @@ const InstallGuideModal: React.FC<{ isIOS: boolean; onClose: () => void }> = ({
         <div className="space-y-2 text-xs text-slate-700">
           <p className="p-3 rounded-xl bg-slate-50 leading-relaxed">
             Buka menu browser (⋮) lalu pilih <strong>Install aplikasi</strong> atau{' '}
-            <strong>Tambahkan ke layar utama</strong> untuk membuka SIM Al-Andalus dalam tampilan penuh.
+            <strong>Tambahkan ke layar utama</strong> untuk membuka Form Izin dalam tampilan penuh.
           </p>
         </div>
       )}

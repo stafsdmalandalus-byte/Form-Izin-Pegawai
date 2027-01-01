@@ -48,6 +48,10 @@ import {
   CalendarDays,
   Clock,
   Sparkles,
+  CheckCircle2,
+  Copy,
+  Check,
+  ExternalLink,
   X,
   Loader2,
 } from 'lucide-react';
@@ -139,7 +143,14 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [signatureHighlightError, setSignatureHighlightError] = useState(false);
+  const [submittedResult, setSubmittedResult] = useState<{
+    request: LeaveRequest;
+    waMessage: string;
+    recipientName: string;
+  } | null>(null);
+  const [copiedWaText, setCopiedWaText] = useState(false);
   const signatureSectionRef = useRef<HTMLDivElement | null>(null);
+  const alasanInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const isApplicantSigned =
     hasValidSignature(applicantSignature) &&
@@ -358,7 +369,9 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       return false;
     }
     if (!alasan.trim()) {
-      setErrorMsg('Alasan permohonan izin/cuti wajib diisi.');
+      setErrorMsg('Alasan permohonan izin/cuti wajib diisi terlebih dahulu.');
+      alasanInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      alasanInputRef.current?.focus();
       return false;
     }
     if (!isApplicantSigned) {
@@ -561,15 +574,32 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
         supervisorWaPhone || supervisorEmployee?.nomorTelepon,
         waMessage
       );
-      const a = document.createElement('a');
-      a.href = waUrl;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
 
-      onSuccessNavigate();
+      // Tampilkan modal sukses + tombol langsung <a> WhatsApp (aman dari pemblokiran pop-up HP/PWA setelah await)
+      setSubmittedResult({
+        request: submittedReq,
+        waMessage,
+        recipientName:
+          supervisorEmployee?.namaLengkap || `Atasan Langsung (${linkedEmployee.unit})`,
+      });
+
+      // Tetap coba buka otomatis untuk browser desktop/perangkat yang mengizinkan
+      try {
+        const a = document.createElement('a');
+        a.href = waUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      } catch {
+        // Fallback ditangani oleh tombol langsung di modal submittedResult
+      }
+    } catch (err: any) {
+      setShowConfirmModal(false);
+      setErrorMsg(
+        err?.message || 'Gagal menyimpan permohonan. Periksa koneksi internet lalu coba lagi.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -646,7 +676,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleDirectSubmit} className="space-y-4">
+      <form onSubmit={handleDirectSubmit} noValidate className="space-y-4">
         {/* Form Utama */}
         <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-5 sm:p-7 space-y-5">
           <div className="space-y-4">
@@ -791,10 +821,14 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
               Alasan Permohonan
             </label>
             <textarea
+              ref={alasanInputRef}
               rows={3}
               required
               value={alasan}
-              onChange={(e) => setAlasan(e.target.value)}
+              onChange={(e) => {
+                setAlasan(e.target.value);
+                if (errorMsg) setErrorMsg(null);
+              }}
               placeholder="Tuliskan alasan izin atau cuti secara singkat dan jelas..."
               className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#065F46]"
             />
@@ -954,6 +988,13 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
             </div>
           </div>
         </div>
+
+        {errorMsg && (
+          <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         {/* Tombol Aksi */}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -1154,6 +1195,109 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Sukses + Tombol Buka WhatsApp Atasan Langsung */}
+      {submittedResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl max-w-md w-full shadow-xl overflow-hidden">
+            <div className="h-1.5 bg-gradient-to-r from-[#065F46] via-emerald-500 to-[#25D366]" />
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5 text-[#065F46]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-semibold text-[#0F172A]">
+                    Permohonan Berhasil Dikirim
+                  </h3>
+                  <p className="text-xs text-[#475569] mt-0.5">
+                    No. Surat:{' '}
+                    <span className="font-mono font-semibold text-[#0F172A]">
+                      {submittedResult.request.nomorPermohonan}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-[#E2E8F0] p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#475569]">Atasan Langsung</span>
+                  <span className="font-semibold text-[#0F172A] text-right truncate">
+                    {submittedResult.recipientName}
+                  </span>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[#475569] mb-1">
+                    Nomor WA Atasan (bisa diedit jika perlu)
+                  </label>
+                  <div className="relative">
+                    <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={supervisorWaPhone}
+                      onChange={(e) => setSupervisorWaPhone(e.target.value)}
+                      placeholder="Kosongkan untuk pilih kontak di WA"
+                      className="w-full min-h-[40px] pl-8 pr-3 py-1.5 bg-white border border-[#E2E8F0] rounded-xl font-mono text-xs text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#065F46]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <a
+                  href={formatWhatsAppUrl(
+                    supervisorWaPhone || supervisorEmployee?.nomorTelepon,
+                    submittedResult.waMessage
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[46px] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#25D366] hover:bg-[#1da851] rounded-xl transition-colors flex items-center justify-center gap-2 shadow-xs"
+                >
+                  <ExternalLink className="w-4 h-4 shrink-0" />
+                  <span>Buka WhatsApp Atasan Sekarang</span>
+                </a>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        void navigator.clipboard.writeText(submittedResult.waMessage).catch(() => {});
+                      }
+                      setCopiedWaText(true);
+                      window.setTimeout(() => setCopiedWaText(false), 2000);
+                    }}
+                    className="min-h-[42px] px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    {copiedWaText ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#065F46]" />
+                        <span>Pesan Disalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin Pesan</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubmittedResult(null);
+                      onSuccessNavigate();
+                    }}
+                    className="min-h-[42px] px-3 py-2 text-xs font-semibold text-[#065F46] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl transition-colors flex items-center justify-center"
+                  >
+                    Ke Menu Approval
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
