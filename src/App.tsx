@@ -1633,6 +1633,7 @@ export function App() {
                 </button>
               );
             })}
+            <PWAInstallButton variant="menu" />
           </nav>
         </div>
 
@@ -1661,8 +1662,6 @@ export function App() {
               ))}
             </select>
           )}
-
-          <PWAInstallButton variant="sidebar" />
 
           <div className="grid grid-cols-2 gap-1.5">
             <button
@@ -1709,7 +1708,6 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <PWAInstallButton variant="compact" />
             <FullscreenButton />
             <button
               type="button"

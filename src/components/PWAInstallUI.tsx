@@ -3,7 +3,7 @@ import { Download, Share, PlusSquare, X, Maximize2, WifiOff } from 'lucide-react
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { AL_ANDALUS_LOGO_PATH } from '../utils/pdfGenerator';
 
-export const PWAInstallButton: React.FC<{ variant?: 'compact' | 'sidebar' }> = ({
+export const PWAInstallButton: React.FC<{ variant?: 'compact' | 'sidebar' | 'beranda' | 'menu' }> = ({
   variant = 'compact',
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -21,7 +21,18 @@ export const PWAInstallButton: React.FC<{ variant?: 'compact' | 'sidebar' }> = (
 
   return (
     <>
-      {variant === 'sidebar' ? (
+      {variant === 'menu' ? (
+        <button
+          type="button"
+          onClick={handleClick}
+          className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs font-medium rounded-xl transition-colors whitespace-nowrap text-[#065F46] hover:bg-emerald-50"
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <Download className="w-4 h-4 shrink-0 text-[#065F46]" />
+            <span className="truncate">Install Aplikasi</span>
+          </span>
+        </button>
+      ) : variant === 'sidebar' ? (
         <button
           type="button"
           onClick={handleClick}
@@ -30,15 +41,24 @@ export const PWAInstallButton: React.FC<{ variant?: 'compact' | 'sidebar' }> = (
           <Download className="w-3.5 h-3.5 shrink-0" />
           <span>Install Aplikasi</span>
         </button>
+      ) : variant === 'beranda' ? (
+        <button
+          type="button"
+          onClick={handleClick}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#065F46] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap shrink-0"
+        >
+          <Download className="w-3.5 h-3.5 shrink-0" />
+          <span>Install Aplikasi</span>
+        </button>
       ) : (
         <button
           type="button"
           onClick={handleClick}
-          className="inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-[#065F46] bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#065F46] bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-colors whitespace-nowrap shrink-0"
           title="Pasang aplikasi di layar utama"
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">Install</span>
+          <span>Install Aplikasi</span>
         </button>
       )}
 
