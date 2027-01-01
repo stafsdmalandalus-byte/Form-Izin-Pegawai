@@ -746,8 +746,10 @@ export const MasterDataPegawaiView: React.FC<MasterDataPegawaiViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3">
                         <span
-                          className={`font-semibold ${
-                            emp.statusAktif === 'Aktif' ? 'text-[#065F46]' : 'text-red-700'
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                            emp.statusAktif === 'Aktif'
+                              ? 'border-emerald-200 bg-emerald-50 text-[#065F46]'
+                              : 'border-rose-200 bg-rose-50 text-rose-700'
                           }`}
                         >
                           {emp.statusAktif}

@@ -28,6 +28,12 @@ import {
 import { hasValidSignature } from './SignaturePad';
 import { jsPDF } from 'jspdf';
 import {
+  JenisTag,
+  StatusBadge,
+  formatRentangTanggal,
+  formatTanggal,
+} from '../utils/uiHelpers';
+import {
   Search,
   Eye,
   Download,
@@ -536,7 +542,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                 className="p-3 rounded-xl bg-slate-50 border border-[#E2E8F0] flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="font-mono font-semibold text-[#065F46]">{h.tanggal}</div>
+                  <div className="font-semibold text-[#065F46]">{formatTanggal(h.tanggal)}</div>
                   <div className="text-slate-800 truncate">{h.keterangan}</div>
                 </div>
                 {isAdminSdm && (
@@ -740,20 +746,21 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                       {req.bidang} / {req.unit}
                     </p>
                   </div>
-                  <span className="font-semibold text-[11px] text-slate-700 text-right">
-                    {req.statusPermohonan}
-                  </span>
+                  <StatusBadge status={req.statusPermohonan} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="text-[11px] text-[#475569] block">Keperluan</span>
-                    <strong className="text-[#0F172A]">{req.jenisPermohonan}</strong> — {req.kategoriKeperluan}
+                    <span className="text-[11px] text-[#475569] block mb-0.5">Keperluan</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <JenisTag jenis={req.jenisPermohonan} />
+                      <span className="text-slate-800 font-medium">{req.kategoriKeperluan}</span>
+                    </div>
                   </div>
                   <div>
-                    <span className="text-[11px] text-[#475569] block">Tanggal</span>
-                    <span className="font-mono text-[#0F172A]">
-                      {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
+                    <span className="text-[11px] text-[#475569] block mb-0.5">Tanggal</span>
+                    <span className="font-medium text-[#0F172A] tabular-nums">
+                      {formatRentangTanggal(req.tanggalMulai, req.tanggalSelesai)} ({req.jumlahHari})
                     </span>
                   </div>
                 </div>
@@ -897,8 +904,8 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                   <tr key={req.idPermohonan} className="hover:bg-slate-50/70 align-top">
                     <td className="py-3 px-3 font-mono font-semibold text-[#065F46] tabular-nums whitespace-nowrap">
                       {req.nomorPermohonan}
-                      <div className="text-[11px] font-normal text-[#475569] mt-0.5">
-                        {req.tanggalPengajuan}
+                      <div className="text-[11px] font-sans font-normal text-[#475569] mt-0.5">
+                        {formatTanggal(req.tanggalPengajuan)}
                       </div>
                     </td>
                     <td className="py-3 px-3">
@@ -908,26 +915,16 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                       </div>
                     </td>
                     <td className="py-3 px-3">
-                      <div className="font-semibold text-slate-800">
-                        {req.jenisPermohonan} — {req.kategoriKeperluan}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <JenisTag jenis={req.jenisPermohonan} />
+                        <span className="font-semibold text-slate-800">{req.kategoriKeperluan}</span>
                       </div>
-                      <div className="text-[11px] font-mono text-[#475569] mt-0.5">
-                        {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
+                      <div className="text-[11px] text-[#475569] mt-1 tabular-nums">
+                        {formatRentangTanggal(req.tanggalMulai, req.tanggalSelesai)} ({req.jumlahHari})
                       </div>
                     </td>
                     <td className="py-3 px-3">
-                      <div
-                        className={`font-semibold ${
-                          req.statusPermohonan === 'DISETUJUI' ||
-                          req.statusPermohonan === 'DIARSIPKAN'
-                            ? 'text-[#065F46]'
-                            : req.statusPermohonan.includes('DITOLAK')
-                            ? 'text-red-600'
-                            : 'text-[#D97706]'
-                        }`}
-                      >
-                        {req.statusPermohonan}
-                      </div>
+                      <StatusBadge status={req.statusPermohonan} />
                     </td>
                     {/* Kolom Update Tanda Tangan Live */}
                     <td className="py-3 px-3">
@@ -1022,7 +1019,7 @@ export const ArchiveReportsPoliciesView: React.FC<ArchiveReportsPoliciesViewProp
                         <button
                           type="button"
                           onClick={() => generateOfficialLeaveWord(req, emp)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-xl"
                           title="Unduh Word (.doc A4)"
                         >
                           <FileText className="w-3.5 h-3.5" />

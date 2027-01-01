@@ -23,6 +23,11 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  AlertTriangle,
+  FileCheck2,
+  Files,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   generateOfficialLeavePDF,
@@ -31,6 +36,13 @@ import {
 import { ShareMessageModal } from './ShareMessageModal';
 import { hasValidSignature } from './SignaturePad';
 import { downloadFullDatabaseSpreadsheet } from '../utils/fullDatabaseBuilder';
+import {
+  JenisTag,
+  RoleTag,
+  StatusBadge,
+  formatRentangTanggal,
+  getCurrentWibYear,
+} from '../utils/uiHelpers';
 
 interface DashboardViewProps {
   store: FullDatabaseStore;
@@ -72,6 +84,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     isAdminSdm ? 'ALL' : 'MINE'
   );
   const [shareMessageRequestId, setShareMessageRequestId] = useState<string | null>(null);
+  const [copiedNomorId, setCopiedNomorId] = useState<string | null>(null);
+
+  const handleCopyNomor = (reqId: string, nomor: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(nomor).catch(() => {});
+    }
+    setCopiedNomorId(reqId);
+    window.setTimeout(() => {
+      setCopiedNomorId((prev) => (prev === reqId ? null : prev));
+    }, 2000);
+  };
 
   const myOwnRequests = useMemo(
     () => (store.PERMOHONAN || []).filter((r) => isRequestOwnedByUser(r, currentUser, store)),
@@ -174,6 +197,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     Boolean
   );
   const unitOptions = Array.from(new Set(store.MASTER_PEGAWAI.map((e) => e.unit))).filter(Boolean);
+  const yearOptions = useMemo(() => {
+    const currentYear = getCurrentWibYear();
+    const set = new Set<string>([
+      String(currentYear),
+      String(currentYear - 1),
+      String(currentYear - 2),
+    ]);
+    for (const r of roleRequests) {
+      const y = String(r.tanggalMulai || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) set.add(y);
+    }
+    return Array.from(set).sort((a, b) => Number(b) - Number(a));
+  }, [roleRequests]);
 
   const stats = useMemo(() => {
     const totalPengajuan = filteredRequests.length;
@@ -250,13 +286,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setFilterStatus('SEMUA');
   };
 
-  const getStatusTextClass = (status: string) => {
-    if (status === 'DISETUJUI' || status === 'DIARSIPKAN') return 'text-[#065F46]';
-    if (status.includes('DITOLAK')) return 'text-red-600';
-    if (status.includes('REVISI')) return 'text-[#D97706]';
-    return 'text-slate-700';
-  };
-
   const activeShareRequest = shareMessageRequestId
     ? store.PERMOHONAN.find((r) => r.idPermohonan === shareMessageRequestId) || null
     : null;
@@ -266,11 +295,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Header Ringkas */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
-            {currentUser.namaPengguna}
-          </h1>
-          <p className="text-xs text-[#475569] mt-0.5">
-            {actorRole} · {currentUser.unit} · NIP{' '}
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-lg sm:text-xl font-semibold text-[#0F172A] tracking-tight">
+              {currentUser.namaPengguna}
+            </h1>
+            <RoleTag role={actorRole} />
+          </div>
+          <p className="text-xs text-[#475569] mt-1">
+            {currentUser.unit} · NIP{' '}
             <span className="font-mono tabular-nums text-slate-700">{currentUser.idPegawai}</span>
           </p>
         </div>
@@ -280,7 +312,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => downloadFullDatabaseSpreadsheet(store)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#065F46] bg-emerald-50/70 border border-emerald-200 hover:bg-emerald-100/70 rounded-xl transition-colors whitespace-nowrap"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-[#065F46]" />
               Ekspor Excel
@@ -289,7 +321,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={onNavigateNewRequest}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#065F46] hover:bg-[#047857] rounded-xl shadow-[0_1px_2px_rgba(6,95,70,0.2)] transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             Ajukan Izin / Cuti
@@ -297,42 +329,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Ringkasan Angka (1 Strip Minimalis) */}
-      <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-        <div className="p-5 sm:p-6">
-          <div className="text-xs font-medium text-[#475569]">Total Surat</div>
-          <div className="text-2xl font-semibold text-[#0F172A] font-mono tabular-nums mt-1.5">
+      {/* Ringkasan Angka (4 Kartu Warna Pembeda Interaktif) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => setTtdFilter('SEMUA')}
+          className={`text-left p-4 sm:p-5 rounded-xl border transition-all shadow-[0_1px_3px_rgba(15,23,42,0.05)] ${
+            ttdFilter === 'SEMUA'
+              ? 'bg-gradient-to-br from-white to-sky-50/80 border-sky-300 ring-1 ring-sky-200'
+              : 'bg-gradient-to-br from-white to-slate-50/80 border-[#E2E8F0] hover:border-sky-200'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#475569]">Total Surat</span>
+            <span className="w-7 h-7 rounded-lg bg-sky-100/80 text-sky-700 flex items-center justify-center shrink-0">
+              <Files className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="text-2xl font-semibold text-[#0F172A] font-mono tabular-nums mt-2">
             {stats.totalPengajuan}
           </div>
-        </div>
-        <div className="p-5 sm:p-6">
-          <div className="text-xs font-medium text-[#475569]">
-            {actorRole === 'ATASAN LANGSUNG'
-              ? 'Menunggu Atasan'
-              : actorRole === 'MUDIR UNIT'
-              ? 'Menunggu Mudir'
-              : 'Menunggu TTD'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTtdFilter('MENUNGGU_TTD')}
+          className={`text-left p-4 sm:p-5 rounded-xl border transition-all shadow-[0_1px_3px_rgba(15,23,42,0.05)] ${
+            ttdFilter === 'MENUNGGU_TTD'
+              ? 'bg-gradient-to-br from-white to-amber-50 border-amber-300 ring-1 ring-amber-200'
+              : 'bg-gradient-to-br from-white to-amber-50/50 border-amber-200/70 hover:border-amber-300'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-amber-900/80">
+              {actorRole === 'ATASAN LANGSUNG'
+                ? 'Menunggu Atasan'
+                : actorRole === 'MUDIR UNIT'
+                ? 'Menunggu Mudir'
+                : 'Menunggu TTD'}
+            </span>
+            <span className="w-7 h-7 rounded-lg bg-amber-100 text-[#B45309] flex items-center justify-center shrink-0">
+              <Clock className="w-3.5 h-3.5" />
+            </span>
           </div>
-          <div className="text-2xl font-semibold text-[#D97706] font-mono tabular-nums mt-1.5">
+          <div className="text-2xl font-semibold text-[#D97706] font-mono tabular-nums mt-2">
             {actorRole === 'ATASAN LANGSUNG'
               ? stats.menungguAtasan
               : actorRole === 'MUDIR UNIT'
               ? stats.menungguMudir
               : stats.menungguTotal}
           </div>
-        </div>
-        <div className="p-5 sm:p-6">
-          <div className="text-xs font-medium text-[#475569]">Disetujui / TTD Lengkap</div>
-          <div className="text-2xl font-semibold text-[#065F46] font-mono tabular-nums mt-1.5">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTtdFilter('TTD_LENGKAP')}
+          className={`text-left p-4 sm:p-5 rounded-xl border transition-all shadow-[0_1px_3px_rgba(15,23,42,0.05)] ${
+            ttdFilter === 'TTD_LENGKAP'
+              ? 'bg-gradient-to-br from-white to-emerald-50 border-emerald-300 ring-1 ring-emerald-200'
+              : 'bg-gradient-to-br from-white to-emerald-50/50 border-emerald-200/70 hover:border-emerald-300'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-emerald-950/80">Disetujui</span>
+            <span className="w-7 h-7 rounded-lg bg-emerald-100 text-[#065F46] flex items-center justify-center shrink-0">
+              <FileCheck2 className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="text-2xl font-semibold text-[#065F46] font-mono tabular-nums mt-2">
             {stats.disetujui}
           </div>
-        </div>
-        <div className="p-5 sm:p-6">
-          <div className="text-xs font-medium text-[#475569]">Revisi / Ditolak</div>
-          <div className="text-2xl font-semibold text-[#475569] font-mono tabular-nums mt-1.5">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTtdFilter('REVISI_TOLAK')}
+          className={`text-left p-4 sm:p-5 rounded-xl border transition-all shadow-[0_1px_3px_rgba(15,23,42,0.05)] ${
+            ttdFilter === 'REVISI_TOLAK'
+              ? 'bg-gradient-to-br from-white to-rose-50 border-rose-300 ring-1 ring-rose-200'
+              : 'bg-gradient-to-br from-white to-rose-50/40 border-rose-200/70 hover:border-rose-300'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-rose-950/80">Revisi / Ditolak</span>
+            <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="text-2xl font-semibold text-rose-700 font-mono tabular-nums mt-2">
             {stats.perluRevisi + stats.ditolak}
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Filter & Grafik Khusus Admin SDM (Terlipat secara default) */}
@@ -399,8 +486,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="w-full px-2.5 py-1.5 border border-[#E2E8F0] rounded-xl bg-white text-slate-800"
                   >
                     <option value="SEMUA">Semua</option>
-                    <option value="2026">2026</option>
-                    <option value="2025">2025</option>
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -660,51 +750,95 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               const isAllSignaturesComplete = hasPemohonSig && hasAtasanSig && hasMudirSig;
               const emp = store.MASTER_PEGAWAI.find((e) => e.idPegawai === req.idPegawai);
 
+              const isWaitingAtasan = req.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN';
+              const isWaitingMudir = req.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR';
+              const isRejectedOrRev =
+                req.statusPermohonan.includes('DITOLAK') || req.statusPermohonan.includes('REVISI');
+
               return (
                 <div
                   key={req.idPermohonan}
-                  className="p-5 sm:p-6 space-y-3.5 hover:bg-slate-50/60 transition-colors"
+                  className="p-5 sm:p-6 space-y-3.5 hover:bg-slate-50/70 transition-colors"
                 >
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="font-semibold text-[#0F172A] text-sm">
                           {req.namaPegawai}
                         </span>
-                        <span className="text-slate-400">·</span>
-                        <span className="font-mono text-[#475569] tabular-nums">
-                          {req.nomorPermohonan}
-                        </span>
-                        <span className="text-slate-400">·</span>
-                        <span className={`font-semibold ${getStatusTextClass(req.statusPermohonan)}`}>
-                          {req.statusPermohonan}
-                        </span>
+                        <StatusBadge status={req.statusPermohonan} />
+                        <JenisTag jenis={req.jenisPermohonan} />
                       </div>
 
                       <div className="text-xs text-[#475569] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="font-mono text-[11px] font-medium text-slate-600 tabular-nums">
+                            {req.nomorPermohonan}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyNomor(req.idPermohonan, req.nomorPermohonan)}
+                            className="p-1 text-slate-400 hover:text-[#065F46] hover:bg-emerald-50 rounded-md transition-colors"
+                            title="Salin nomor surat"
+                            aria-label="Salin nomor surat"
+                          >
+                            {copiedNomorId === req.idPermohonan ? (
+                              <Check className="w-3 h-3 text-[#065F46]" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        </span>
+                        <span className="text-slate-300">·</span>
                         <span className="font-medium text-slate-800">
-                          {req.jenisPermohonan} — {req.kategoriKeperluan}
+                          {req.kategoriKeperluan}
                         </span>
-                        <span className="text-slate-400">·</span>
-                        <span className="font-mono tabular-nums">
-                          {req.tanggalMulai} s/d {req.tanggalSelesai} ({req.jumlahHari})
+                        <span className="text-slate-300">·</span>
+                        <span className="font-medium text-slate-700 tabular-nums">
+                          {formatRentangTanggal(req.tanggalMulai, req.tanggalSelesai)} ({req.jumlahHari})
                         </span>
-                        <span className="text-slate-400">·</span>
+                        <span className="text-slate-300">·</span>
                         <span className="text-[#475569]">
                           {req.bidang} / {req.unit}
                         </span>
                       </div>
 
                       <p className="text-xs text-[#475569] line-clamp-2">{req.alasan}</p>
+
+                      {isRejectedOrRev &&
+                        ((req.catatanMudir && req.catatanMudir !== '-') ||
+                          (req.catatanAtasan && req.catatanAtasan !== '-')) && (
+                          <div
+                            className={`rounded-xl px-3 py-2 border text-xs flex items-start gap-2 ${
+                              req.statusPermohonan.includes('DITOLAK')
+                                ? 'bg-rose-50/75 border-rose-200 text-rose-900'
+                                : 'bg-amber-50/75 border-amber-200 text-amber-950'
+                            }`}
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <div className="min-w-0 leading-relaxed">
+                              <span className="font-semibold">
+                                {req.catatanMudir && req.catatanMudir !== '-'
+                                  ? 'Catatan Mudir: '
+                                  : 'Catatan Atasan: '}
+                              </span>
+                              <span>
+                                {req.catatanMudir && req.catatanMudir !== '-'
+                                  ? req.catatanMudir
+                                  : req.catatanAtasan}
+                              </span>
+                            </div>
+                          </div>
+                        )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => onPreviewOfficialPdf(req)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-100 rounded-xl transition-colors whitespace-nowrap"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-3.5 h-3.5 text-slate-600" />
                         Lihat Surat
                       </button>
 
@@ -721,7 +855,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => generateOfficialLeaveWord(req, emp)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-xl transition-colors whitespace-nowrap"
                           >
                             <FileText className="w-3.5 h-3.5" />
                             Word
@@ -758,7 +892,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onDeleteRequest(req)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-xl transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-xl transition-colors whitespace-nowrap"
                           title="Hapus pengajuan dari aplikasi, database & Spreadsheet"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -770,13 +904,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                   {/* Strip Update Tanda Tangan Live (Pemohon · Atasan · Mudir) */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100">
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 border ${
+                        hasPemohonSig
+                          ? 'bg-emerald-50/60 border-emerald-200/80'
+                          : 'bg-amber-50/50 border-amber-200/80'
+                      }`}
+                    >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1 font-semibold text-slate-700">
+                        <div
+                          className={`flex items-center gap-1 font-semibold ${
+                            hasPemohonSig ? 'text-[#065F46]' : 'text-[#B45309]'
+                          }`}
+                        >
                           {hasPemohonSig ? (
                             <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                           ) : (
-                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <Clock className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
                           )}
                           <span>TTD Pemohon</span>
                         </div>
@@ -790,18 +934,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <img
                           src={req.ttdPemohonUrl}
                           alt="TTD Pemohon"
-                          className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-1 shrink-0"
+                          className="h-7 w-16 object-contain bg-white border border-emerald-200 rounded-lg px-1 shrink-0"
                         />
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100">
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 border ${
+                        hasAtasanSig
+                          ? 'bg-emerald-50/60 border-emerald-200/80'
+                          : isWaitingAtasan
+                          ? 'bg-amber-50/70 border-amber-200/80'
+                          : isRejectedOrRev && req.statusAtasan !== 'DISETUJUI'
+                          ? 'bg-rose-50/60 border-rose-200/80'
+                          : 'bg-slate-50 border-slate-200/70'
+                      }`}
+                    >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1 font-semibold text-slate-700">
+                        <div
+                          className={`flex items-center gap-1 font-semibold ${
+                            hasAtasanSig
+                              ? 'text-[#065F46]'
+                              : isWaitingAtasan
+                              ? 'text-[#B45309]'
+                              : isRejectedOrRev && req.statusAtasan !== 'DISETUJUI'
+                              ? 'text-rose-700'
+                              : 'text-slate-600'
+                          }`}
+                        >
                           {hasAtasanSig ? (
                             <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                           ) : (
-                            <Clock className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                            <Clock
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isWaitingAtasan ? 'text-[#D97706]' : 'text-slate-400'
+                              }`}
+                            />
                           )}
                           <span className="truncate">
                             TTD Atasan{req.namaAtasan ? ` · ${req.namaAtasan}` : ''}
@@ -817,18 +985,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <img
                           src={req.ttdAtasanUrl}
                           alt="TTD Atasan"
-                          className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-1 shrink-0"
+                          className="h-7 w-16 object-contain bg-white border border-emerald-200 rounded-lg px-1 shrink-0"
                         />
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100">
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 border ${
+                        hasMudirSig
+                          ? 'bg-emerald-50/60 border-emerald-200/80'
+                          : isWaitingMudir
+                          ? 'bg-sky-50/80 border-sky-200/80'
+                          : isRejectedOrRev && req.statusMudir !== 'DISETUJUI' && req.statusAtasan === 'DISETUJUI'
+                          ? 'bg-rose-50/60 border-rose-200/80'
+                          : 'bg-slate-50 border-slate-200/70'
+                      }`}
+                    >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1 font-semibold text-slate-700">
+                        <div
+                          className={`flex items-center gap-1 font-semibold ${
+                            hasMudirSig
+                              ? 'text-[#065F46]'
+                              : isWaitingMudir
+                              ? 'text-sky-800'
+                              : isRejectedOrRev && req.statusMudir !== 'DISETUJUI' && req.statusAtasan === 'DISETUJUI'
+                              ? 'text-rose-700'
+                              : 'text-slate-600'
+                          }`}
+                        >
                           {hasMudirSig ? (
                             <CheckCircle2 className="w-3.5 h-3.5 text-[#065F46] shrink-0" />
                           ) : (
-                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <Clock
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isWaitingMudir ? 'text-sky-600' : 'text-slate-400'
+                              }`}
+                            />
                           )}
                           <span className="truncate">
                             TTD Mudir{req.namaMudir ? ` · ${req.namaMudir}` : ''}
@@ -844,7 +1036,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <img
                           src={req.ttdMudirUrl}
                           alt="TTD Mudir"
-                          className="h-7 w-16 object-contain bg-white border border-[#E2E8F0] rounded px-1 shrink-0"
+                          className="h-7 w-16 object-contain bg-white border border-emerald-200 rounded-lg px-1 shrink-0"
                         />
                       )}
                     </div>

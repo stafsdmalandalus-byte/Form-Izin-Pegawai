@@ -1820,7 +1820,7 @@ function importEmployees(actorEmail, employeesArray) {
 
 function generateRequestNumber() {
   var sheet = getDatabase().getSheetByName('PERMOHONAN');
-  var year = new Date().getFullYear();
+  var year = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy');
   var seq = sheet.getLastRow();
   return 'AIS-IZC-' + year + '-' + Utilities.formatString('%04d', seq);
 }

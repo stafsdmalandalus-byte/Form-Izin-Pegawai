@@ -32,6 +32,7 @@ import {
   generateSubstituteDelegationMessageText,
 } from '../utils/messageShareHelper';
 import { triggerWhatsAppAutomation } from '../services/whatsappNotificationService';
+import { getCurrentWibYear, getTodayWibIso } from '../utils/uiHelpers';
 import {
   AlertCircle,
   FileText,
@@ -43,6 +44,10 @@ import {
   Eye,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
+  CalendarDays,
+  Clock,
+  Sparkles,
   X,
   Loader2,
 } from 'lucide-react';
@@ -90,10 +95,10 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
   );
 
   const [tanggalMulai, setTanggalMulai] = useState<string>(
-    editingRequest?.tanggalMulai || new Date().toISOString().slice(0, 10)
+    editingRequest?.tanggalMulai || getTodayWibIso()
   );
   const [tanggalSelesai, setTanggalSelesai] = useState<string>(
-    editingRequest?.tanggalSelesai || new Date().toISOString().slice(0, 10)
+    editingRequest?.tanggalSelesai || getTodayWibIso()
   );
   const [alasan, setAlasan] = useState<string>(editingRequest?.alasan || '');
   const [keteranganTambahan, setKeteranganTambahan] = useState<string>(
@@ -168,6 +173,19 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
           (e.jabatan.toLowerCase().includes('kepala') ||
             e.jabatan.toLowerCase().includes('kabid') ||
             e.jabatan.toLowerCase().includes('atasan'))
+      )
+    );
+  }, [store.MASTER_PEGAWAI, linkedEmployee]);
+
+  const mudirEmployee: Employee | undefined = useMemo(() => {
+    if (!linkedEmployee) return undefined;
+    return (
+      store.MASTER_PEGAWAI.find((e) => e.idPegawai === linkedEmployee.idMudirUnit) ||
+      store.MASTER_PEGAWAI.find(
+        (e) =>
+          e.unit === linkedEmployee.unit &&
+          e.idPegawai !== linkedEmployee.idPegawai &&
+          e.jabatan.toLowerCase().includes('mudir')
       )
     );
   }, [store.MASTER_PEGAWAI, linkedEmployee]);
@@ -572,6 +590,55 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
         </p>
       </div>
 
+      {/* Alur Persetujuan 3 Tahap */}
+      <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] px-4 py-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2">
+            <span className="w-5 h-5 rounded-lg bg-[#065F46] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+              1
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#065F46]">
+                Pemohon
+              </div>
+              <div className="font-medium text-[#0F172A] truncate">
+                {linkedEmployee.namaLengkap}
+              </div>
+            </div>
+            <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          </div>
+
+          <div className="flex items-center gap-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 px-3 py-2">
+            <span className="w-5 h-5 rounded-lg bg-[#D97706] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+              2
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#B45309]">
+                Atasan Langsung
+              </div>
+              <div className="font-medium text-[#0F172A] truncate">
+                {supervisorEmployee?.namaLengkap || 'Atasan Unit'}
+              </div>
+            </div>
+            <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-amber-400 shrink-0" />
+          </div>
+
+          <div className="flex items-center gap-2.5 rounded-xl bg-sky-50/70 border border-sky-200/80 px-3 py-2">
+            <span className="w-5 h-5 rounded-lg bg-sky-700 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+              3
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-800">
+                Mudir Unit
+              </div>
+              <div className="font-medium text-[#0F172A] truncate">
+                {mudirEmployee?.namaLengkap || 'Mudir / Pimpinan Unit'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {errorMsg && (
         <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
@@ -582,24 +649,71 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
       <form onSubmit={handleDirectSubmit} className="space-y-4">
         {/* Form Utama */}
         <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-5 sm:p-7 space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 mb-2">
                 Jenis Permohonan
               </label>
-              <select
-                value={jenisPermohonan}
-                onChange={(e) =>
-                  setJenisPermohonan(
-                    e.target.value as 'Izin' | 'Cuti' | 'Izin Kondisional/Khusus'
-                  )
-                }
-                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#065F46]"
-              >
-                <option value="Izin">Izin</option>
-                <option value="Cuti">Cuti</option>
-                <option value="Izin Kondisional/Khusus">Izin Kondisional / Khusus</option>
-              </select>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {[
+                  {
+                    value: 'Izin' as const,
+                    title: 'Izin',
+                    desc: 'Keperluan singkat / harian',
+                    icon: <Clock className="w-4 h-4" />,
+                    activeClass:
+                      'bg-cyan-50/90 border-cyan-500 text-cyan-950 ring-1 ring-cyan-500/30',
+                    iconActiveClass: 'bg-cyan-600 text-white',
+                    iconIdleClass: 'bg-cyan-50 text-cyan-700',
+                  },
+                  {
+                    value: 'Cuti' as const,
+                    title: 'Cuti',
+                    desc: 'Cuti tahunan / terencana',
+                    icon: <CalendarDays className="w-4 h-4" />,
+                    activeClass:
+                      'bg-indigo-50/90 border-indigo-500 text-indigo-950 ring-1 ring-indigo-500/30',
+                    iconActiveClass: 'bg-indigo-600 text-white',
+                    iconIdleClass: 'bg-indigo-50 text-indigo-700',
+                  },
+                  {
+                    value: 'Izin Kondisional/Khusus' as const,
+                    title: 'Izin Khusus',
+                    desc: 'Kondisional / darurat',
+                    icon: <Sparkles className="w-4 h-4" />,
+                    activeClass:
+                      'bg-violet-50/90 border-violet-500 text-violet-950 ring-1 ring-violet-500/30',
+                    iconActiveClass: 'bg-violet-600 text-white',
+                    iconIdleClass: 'bg-violet-50 text-violet-700',
+                  },
+                ].map((opt) => {
+                  const isSelected = jenisPermohonan === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setJenisPermohonan(opt.value)}
+                      className={`min-h-[52px] w-full text-left px-3.5 py-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
+                        isSelected
+                          ? opt.activeClass
+                          : 'bg-white border-[#E2E8F0] text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                          isSelected ? opt.iconActiveClass : opt.iconIdleClass
+                        }`}
+                      >
+                        {opt.icon}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{opt.title}</div>
+                        <div className="text-[11px] text-[#475569] truncate">{opt.desc}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>
@@ -609,7 +723,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
               <select
                 value={kategoriKeperluan}
                 onChange={(e) => setKategoriKeperluan(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#065F46]"
+                className="w-full min-h-[44px] px-3 py-2 text-sm border border-[#E2E8F0] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#065F46]"
               >
                 {activePolicies.map((pol) => (
                   <option key={pol.idKategori} value={pol.namaKeperluan}>
@@ -926,7 +1040,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                       noWaPegawaiPengganti || selectedSubstituteEmployee.nomorTelepon,
                       generateSubstituteDelegationMessageText({
                         idPermohonan: editingRequest?.idPermohonan || 'PREVIEW',
-                        nomorPermohonan: editingRequest?.nomorPermohonan || 'AIS-IZC-2026-XXXX',
+                        nomorPermohonan: editingRequest?.nomorPermohonan || `AIS-IZC-${getCurrentWibYear()}-XXXX`,
                         idPegawai: linkedEmployee.idPegawai,
                         namaPegawai: linkedEmployee.namaLengkap,
                         nip: linkedEmployee.nip,
@@ -972,7 +1086,7 @@ export const LeaveRequestFormView: React.FC<LeaveRequestFormViewProps> = ({
                   employee={linkedEmployee}
                   request={{
                     idPermohonan: editingRequest?.idPermohonan || 'PREVIEW',
-                    nomorPermohonan: editingRequest?.nomorPermohonan || 'AIS-IZC-2026-XXXX',
+                    nomorPermohonan: editingRequest?.nomorPermohonan || `AIS-IZC-${getCurrentWibYear()}-XXXX`,
                     idPegawai: linkedEmployee.idPegawai,
                     namaPegawai: linkedEmployee.namaLengkap,
                     nip: linkedEmployee.nip,

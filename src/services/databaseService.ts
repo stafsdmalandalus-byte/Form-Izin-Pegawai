@@ -1916,9 +1916,10 @@ export const createNotification = (
   store.NOTIFIKASI.unshift(notif);
 };
 
-// Generate Unique Request Number: AIS-IZC-2026-0001
+// Generate Unique Request Number: AIS-IZC-YYYY-0001
 export const generateRequestNumber = (store: FullDatabaseStore): string => {
-  const year = new Date().getFullYear();
+  const wibDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  const year = Number(wibDate.slice(0, 4)) || new Date().getFullYear();
   const existingNumbers = store.PERMOHONAN.map((p) => p.nomorPermohonan).filter((n) =>
     n.startsWith(`AIS-IZC-${year}-`)
   );

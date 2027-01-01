@@ -8,8 +8,10 @@ import {
   FullDatabaseStore,
   getNextUniqueUserId,
   getTimestamp,
+  getVisibleLeaveRequests,
   hashPassword,
   hydrateRequestsWithApprovals,
+  isRequestOwnedByUser,
   loadDatabase,
   mergeLeaveRequests,
   normalizeAccountStatus,
@@ -51,6 +53,7 @@ import {
   PWAInstallPromptBanner,
 } from './components/PWAInstallUI';
 import { AL_ANDALUS_LOGO_PATH } from './utils/pdfGenerator';
+import { RoleTag } from './utils/uiHelpers';
 import {
   LayoutDashboard,
   FilePlus2,
@@ -493,6 +496,34 @@ export function App() {
         n.statusDibaca === 'BELUM DIBACA'
     ).length;
   }, [store.NOTIFIKASI, currentUser]);
+
+  const pendingApprovalCount = useMemo(() => {
+    if (!currentUser) return 0;
+    if (normalizeAccountStatus(currentUser.statusAkun) !== 'Aktif') return 0;
+    const actorRole = normalizeUserRole(currentUser.role);
+    const visible = getVisibleLeaveRequests(store, currentUser);
+    return visible.filter((req) => {
+      const isMine = isRequestOwnedByUser(req, currentUser, store);
+      if (req.statusPermohonan === 'MENUNGGU PERSETUJUAN ATASAN') {
+        return (
+          actorRole === 'ATASAN LANGSUNG' ||
+          actorRole === 'MUDIR UNIT' ||
+          actorRole === 'ADMIN SDM' ||
+          actorRole === 'SUPER ADMIN' ||
+          !isMine
+        );
+      }
+      if (req.statusPermohonan === 'MENUNGGU PERSETUJUAN MUDIR') {
+        return (
+          actorRole === 'MUDIR UNIT' ||
+          actorRole === 'ADMIN SDM' ||
+          actorRole === 'SUPER ADMIN' ||
+          !isMine
+        );
+      }
+      return false;
+    }).length;
+  }, [store, currentUser]);
 
   const myNotifications = useMemo(() => {
     if (!currentUser) return [];
@@ -1149,7 +1180,7 @@ export function App() {
           <div className="w-full max-w-sm space-y-6">
             {/* Identitas Pesantren */}
             <div className="text-center space-y-2.5">
-              <div className="w-14 h-14 bg-white border border-[#E2E8F0] rounded-2xl mx-auto flex items-center justify-center p-2.5">
+              <div className="w-14 h-14 bg-white border border-emerald-200/90 rounded-2xl mx-auto flex items-center justify-center p-2.5 shadow-[0_2px_10px_rgba(6,95,70,0.08)]">
                 <img
                   src={AL_ANDALUS_LOGO_PATH}
                   alt="Logo Pesantren Islam Internasional Al-Andalus"
@@ -1170,8 +1201,10 @@ export function App() {
             {/* Kartu Form Login */}
             <form
               onSubmit={handleLoginSubmit}
-              className="bg-white border border-[#E2E8F0] rounded-2xl p-6 sm:p-8 space-y-5 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
+              className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-[0_4px_16px_rgba(15,23,42,0.06)]"
             >
+              <div className="h-1.5 bg-gradient-to-r from-[#065F46] via-emerald-600 to-[#D97706]" />
+              <div className="p-6 sm:p-8 space-y-5">
               {loginError && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start justify-between gap-2">
                   <span>{loginError}</span>
@@ -1449,6 +1482,7 @@ export function App() {
                   </>
                 )}
               </button>
+              </div>
             </form>
 
             <div className="flex justify-center">
@@ -1483,60 +1517,72 @@ export function App() {
     }
   };
 
-  // Menu Navigasi Minimalis (1 Baris Bersih)
+  // Menu Navigasi dengan warna ikon pembeda per fungsi
   const navItems: {
     id: ActiveMenu;
     label: string;
     icon: React.ReactNode;
+    iconTone: string;
     roles: string[];
     badge?: number;
+    badgeTone?: 'amber' | 'rose';
   }[] = [
     {
       id: 'dashboard',
       label: 'Beranda',
       icon: <LayoutDashboard className="w-4 h-4" />,
+      iconTone: 'text-emerald-700',
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'permohonan_baru',
       label: 'Ajukan Izin / Cuti',
       icon: <FilePlus2 className="w-4 h-4" />,
+      iconTone: 'text-teal-600',
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'persetujuan',
       label: 'Persetujuan',
       icon: <CheckSquare className="w-4 h-4" />,
+      iconTone: 'text-[#D97706]',
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
+      badge: pendingApprovalCount,
+      badgeTone: 'amber',
     },
     {
       id: 'arsip',
       label: 'Arsip PDF',
       icon: <Archive className="w-4 h-4" />,
+      iconTone: 'text-sky-600',
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'ketentuan',
       label: 'Ketentuan',
       icon: <BookOpen className="w-4 h-4" />,
+      iconTone: 'text-indigo-600',
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'master_pegawai',
       label: 'Data Pegawai',
       icon: <Users className="w-4 h-4" />,
+      iconTone: 'text-violet-600',
       roles: ['ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'laporan',
       label: 'Laporan SDM',
       icon: <FileBarChart2 className="w-4 h-4" />,
+      iconTone: 'text-cyan-700',
       roles: ['ADMIN SDM', 'SUPER ADMIN'],
     },
     {
       id: 'notifikasi',
       label: 'Notifikasi',
       icon: <Bell className="w-4 h-4" />,
+      iconTone: 'text-rose-600',
       roles: ['PEGAWAI', 'ATASAN LANGSUNG', 'MUDIR UNIT', 'ADMIN SDM', 'SUPER ADMIN'],
       badge: unreadNotifCount,
     },
@@ -1544,6 +1590,7 @@ export function App() {
       id: 'database_backend',
       label: 'Database & Sheets',
       icon: <Database className="w-4 h-4" />,
+      iconTone: 'text-slate-600',
       roles: ['ADMIN SDM', 'SUPER ADMIN'],
     },
   ];
@@ -1616,15 +1663,19 @@ export function App() {
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span className={isActive ? 'text-white' : 'text-slate-400'}>
+                    <span className={isActive ? 'text-white' : item.iconTone}>
                       {item.icon}
                     </span>
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
-                      className={`font-mono text-[11px] font-semibold tabular-nums ${
-                        isActive ? 'text-white' : 'text-[#065F46]'
+                      className={`font-mono text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : item.badgeTone === 'amber'
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : 'bg-rose-50 text-rose-700 border border-rose-200'
                       }`}
                     >
                       {item.badge}
@@ -1638,13 +1689,14 @@ export function App() {
         </div>
 
         {/* Footer Sidebar: Profil, Switch Akun Admin SDM, Password & Keluar */}
-        <div className="p-3 border-t border-[#E2E8F0] space-y-2.5 text-xs">
-          <div className="px-1">
+        <div className="p-3 border-t border-[#E2E8F0] bg-slate-50/70 space-y-2.5 text-xs">
+          <div className="px-1 space-y-1">
             <div className="font-semibold text-[#0F172A] truncate">
               {currentUser.namaPengguna}
             </div>
-            <div className="text-[11px] text-[#475569] truncate">
-              {normalizedCurrentRole} · {currentUser.unit}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <RoleTag role={normalizedCurrentRole} />
+              <span className="text-[11px] text-[#475569] truncate">{currentUser.unit}</span>
             </div>
           </div>
 
@@ -1956,16 +2008,22 @@ export function App() {
       </div>
 
       {/* Navigasi Bawah Mobile Ringkas */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 min-h-[60px] pb-[env(safe-area-inset-bottom)]">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] grid grid-cols-5 min-h-[64px] pb-[env(safe-area-inset-bottom)]">
         <button
           type="button"
           onClick={() => setActiveMenu('dashboard')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+          className={`min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
             activeMenu === 'dashboard' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
-          <LayoutDashboard className="w-4 h-4" />
-          <span>Beranda</span>
+          <span
+            className={`px-3 py-1 rounded-xl transition-colors ${
+              activeMenu === 'dashboard' ? 'bg-emerald-50 text-[#065F46]' : ''
+            }`}
+          >
+            <LayoutDashboard className="w-4 h-4" />
+          </span>
+          <span className="whitespace-nowrap">Beranda</span>
         </button>
         <button
           type="button"
@@ -1973,43 +2031,70 @@ export function App() {
             setEditingRequest(null);
             setActiveMenu('permohonan_baru');
           }}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+          className={`min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
             activeMenu === 'permohonan_baru' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
-          <FilePlus2 className="w-4 h-4" />
-          <span>Ajukan</span>
+          <span
+            className={`px-3 py-1 rounded-xl transition-colors ${
+              activeMenu === 'permohonan_baru' ? 'bg-emerald-50 text-[#065F46]' : ''
+            }`}
+          >
+            <FilePlus2 className="w-4 h-4" />
+          </span>
+          <span className="whitespace-nowrap">Ajukan</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveMenu('persetujuan')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+          className={`relative min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
             activeMenu === 'persetujuan' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
-          <CheckSquare className="w-4 h-4" />
-          <span>Approval</span>
+          <span
+            className={`relative px-3 py-1 rounded-xl transition-colors ${
+              activeMenu === 'persetujuan' ? 'bg-emerald-50 text-[#065F46]' : ''
+            }`}
+          >
+            <CheckSquare className="w-4 h-4" />
+            {pendingApprovalCount > 0 && (
+              <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#D97706] text-white text-[9px] font-mono font-bold tabular-nums flex items-center justify-center">
+                {pendingApprovalCount > 99 ? '99+' : pendingApprovalCount}
+              </span>
+            )}
+          </span>
+          <span className="whitespace-nowrap">Approval</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveMenu('arsip')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+          className={`min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
             activeMenu === 'arsip' ? 'text-[#065F46] font-semibold' : 'text-[#475569]'
           }`}
         >
-          <Archive className="w-4 h-4" />
-          <span>Arsip</span>
+          <span
+            className={`px-3 py-1 rounded-xl transition-colors ${
+              activeMenu === 'arsip' ? 'bg-emerald-50 text-[#065F46]' : ''
+            }`}
+          >
+            <Archive className="w-4 h-4" />
+          </span>
+          <span className="whitespace-nowrap">Arsip</span>
         </button>
         <button
           type="button"
           onClick={() => setMobileSidebarOpen(true)}
-          className="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#475569]"
+          className="relative min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#475569]"
         >
-          <Menu className="w-4 h-4" />
-          <span>Menu</span>
-          {unreadNotifCount > 0 && (
-            <span className="absolute top-2 right-5 w-1.5 h-1.5 bg-emerald-600 rounded-full" />
-          )}
+          <span className="relative px-3 py-1 rounded-xl">
+            <Menu className="w-4 h-4" />
+            {unreadNotifCount > 0 && (
+              <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono font-bold tabular-nums flex items-center justify-center">
+                {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+              </span>
+            )}
+          </span>
+          <span className="whitespace-nowrap">Menu</span>
         </button>
       </nav>
 

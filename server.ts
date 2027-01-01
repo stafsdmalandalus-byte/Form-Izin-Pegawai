@@ -1,5 +1,6 @@
 import express from 'express';
 import type { Request, Response } from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import zlib from 'zlib';
@@ -415,11 +416,19 @@ app.use(express.json({ limit: '15mb' }));
 
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const httpServer = http.createServer(app);
     let viteMiddleware: any = null;
     const viteReadyPromise = (async () => {
+      if (!process.env.DISABLE_HMR) {
+        process.env.DISABLE_HMR = 'true';
+      }
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+          ws: { server: httpServer },
+        },
         appType: 'spa',
       });
       viteMiddleware = vite.middlewares;
@@ -435,7 +444,7 @@ async function startServer() {
       }
     });
 
-    app.listen(PORT, '0.0.0.0', () => {
+    httpServer.listen(PORT, '0.0.0.0', () => {
       console.log(`Server Sistem Izin & Cuti Al-Andalus berjalan pada http://0.0.0.0:${PORT}`);
       viteReadyPromise
         .then(async () => {
